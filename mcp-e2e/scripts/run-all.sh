@@ -92,6 +92,7 @@ done
 suite "access open" env MCP_CALLER=both ACCESS_COOKIE="$SIGNED" LOGOUT_COOKIE="$SIGNED_OUT" python3 "$CHECKS/access.py" open
 suite "permissions" python3 "$CHECKS/permissions.py"
 suite "elevation" python3 "$CHECKS/elevation.py"
+suite "scopes" env MCP_CALLER=token python3 "$CHECKS/scopes.py"
 
 write_cfg "$BASE_CFG"$'\nmcp.allowAnonymous=false'
 if wait_for 30 anonymous_refused; then

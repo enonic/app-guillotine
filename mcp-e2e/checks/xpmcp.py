@@ -1,9 +1,13 @@
-"""Shared client for the suites: MCP calls to the local XP, anonymous or with the session cookie in MCP_COOKIE, and PASS/FAIL output."""
+"""Shared client for the suites: MCP calls to the local XP, anonymous, with the session cookie in MCP_COOKIE or with the access
+token in MCP_TOKEN, access tokens through the device flow, and PASS/FAIL output."""
+import base64
+import html.parser
 import json
 import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 E2E_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -11,7 +15,8 @@ XP_URL = os.environ.get("XP_URL", "http://localhost:8080")
 MCP_URL = os.environ.get("MCP_URL", XP_URL + "/api/system:mcp")
 GQL_URL = XP_URL + "/api/com.enonic.app.guillotine:graphql"
 COOKIE = os.environ.get("MCP_COOKIE", "")
-SIGNED_IN = bool(COOKIE)
+TOKEN = os.environ.get("MCP_TOKEN", "")
+SIGNED_IN = bool(COOKIE or TOKEN)
 CALLER = os.environ.get("MCP_CALLER") or ("signed-in" if SIGNED_IN else "anonymous")
 PREFIX = "com.enonic.app.guillotine__"
 GROUPS = {
@@ -90,8 +95,18 @@ def finish(suite):
     sys.exit(1 if failures else 0)
 
 
-def rpc(method, params, name="", cookie=None):
+def rpc(method, params, name="", cookie=None, token=None):
     """One JSON-RPC request to the MCP endpoint; returns (raw text, parsed JSON or None). HTTP errors return their body too."""
+    _, _, raw = post_rpc(method, params, name, cookie, token)
+    try:
+        return raw, json.loads(raw)
+    except ValueError:
+        return raw, None
+
+
+def post_rpc(method, params, name="", cookie=None, token=None):
+    """One JSON-RPC request to the MCP endpoint; returns (HTTP status, response headers, raw text). cookie and token default to
+    MCP_COOKIE and MCP_TOKEN; pass "" for none."""
     params = dict(params)
     params["_meta"] = {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -105,27 +120,26 @@ def rpc(method, params, name="", cookie=None):
     cookie = COOKIE if cookie is None else cookie
     if cookie:
         headers["Cookie"] = cookie
+    token = TOKEN if token is None else token
+    if token:
+        headers["Authorization"] = "Bearer " + token
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
     try:
         with urllib.request.urlopen(urllib.request.Request(MCP_URL, data=body, headers=headers)) as response:
-            raw = response.read().decode()
+            return response.status, response.headers, response.read().decode()
     except urllib.error.HTTPError as e:
-        raw = e.read().decode()
-    try:
-        return raw, json.loads(raw)
-    except ValueError:
-        return raw, None
+        return e.code, e.headers, e.read().decode()
 
 
-def tools_list():
-    return {t["name"]: t for t in rpc("tools/list", {})[1]["result"]["tools"]}
+def tools_list(cookie=None, token=None):
+    return {t["name"]: t for t in rpc("tools/list", {}, cookie=cookie, token=token)[1]["result"]["tools"]}
 
 
-def call(group, tool, arguments, cookie=None):
+def call(group, tool, arguments, cookie=None, token=None):
     """Calls a Guillotine tool and returns its result object; a JSON-RPC error comes back as {"rpcError": ...}. Records the size of
     structuredContent (or of the error result) for the size check."""
     name = PREFIX + group + "__" + tool
-    raw, response = rpc("tools/call", {"name": name, "arguments": arguments}, name, cookie)
+    raw, response = rpc("tools/call", {"name": name, "arguments": arguments}, name, cookie, token)
     if not response or "result" not in response:
         return {"rpcError": (response or {}).get("error", raw[:300])}
     result = response["result"]
@@ -201,3 +215,128 @@ def gql(query, variables=None, cookie=None):
 
 def leaf(path):
     return path.rsplit("/", 1)[-1]
+
+
+def get_json(url):
+    with urllib.request.urlopen(url) as response:
+        return json.load(response)
+
+
+def protected_resource():
+    """The protected resource metadata (RFC 9728) of the MCP endpoint."""
+    path = urllib.parse.urlsplit(MCP_URL).path
+    return get_json(XP_URL + "/.well-known/oauth-protected-resource" + path)
+
+
+def authorization_server():
+    """The metadata (RFC 8414) of the first authorization server the MCP endpoint names."""
+    issuer = urllib.parse.urlsplit(protected_resource()["authorization_servers"][0])
+    return get_json("%s://%s/.well-known/oauth-authorization-server%s" % (issuer.scheme, issuer.netloc, issuer.path.rstrip("/")))
+
+
+class TokenError(Exception):
+    """XP refused a step of the device flow; the message holds its OAuth error."""
+
+
+def _form(url, fields, cookie=None):
+    headers = {"Content-Type": "application/x-www-form-urlencoded"}
+    if cookie:
+        headers["Cookie"] = cookie
+    request = urllib.request.Request(url, urllib.parse.urlencode(fields, doseq=True).encode(), headers)
+    try:
+        with urllib.request.urlopen(request) as response:
+            return response.status, response.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def _oauth(url, fields=None, body=None):
+    """POSTs a form (or a JSON body) to an OAuth endpoint and returns the JSON answer; raises TokenError on an OAuth error."""
+    if body is not None:
+        request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request) as response:
+                status, raw = response.status, response.read().decode()
+        except urllib.error.HTTPError as e:
+            status, raw = e.code, e.read().decode()
+    else:
+        status, raw = _form(url, fields)
+    try:
+        answer = json.loads(raw)
+    except ValueError:
+        raise TokenError("%s answered %d: %s" % (url, status, raw[:200]))
+    if status >= 400 or "error" in answer:
+        raise TokenError("%s: %s" % (answer.get("error", status), answer.get("error_description", raw[:200])))
+    return answer
+
+
+class _ApproveForm(html.parser.HTMLParser):
+    """The fields the consent form posts when the user approves: hidden inputs and checked scope boxes, plus approve=true."""
+
+    def __init__(self):
+        super().__init__()
+        self.forms, self._current = [], None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "form":
+            self._current = {"fields": [], "approve": False}
+            self.forms.append(self._current)
+        elif self._current is not None and tag == "input" and a.get("name"):
+            if a.get("type") == "hidden" or (a.get("type") == "checkbox" and "checked" in a):
+                self._current["fields"].append((a["name"], a.get("value", "")))
+        elif self._current is not None and tag == "button" and a.get("name") == "approve" and a.get("value") == "true":
+            self._current["approve"] = True
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self._current = None
+
+
+def access_token(user, scope="", resource=None, password=None):
+    """The token response (access_token, scope, ...) for a dataset user from the device flow, the way a CLI gets one: a
+    self-registered client asks for a device code with scope and resource (MCP_URL by default, "" for none), the user approves on the
+    consent page with a session, and the client exchanges the device code. Raises TokenError when XP refuses a step."""
+    server = authorization_server()
+    resource = MCP_URL if resource is None else resource
+    grant = "urn:ietf:params:oauth:grant-type:device_code"
+    registration = {"client_name": "mcp-e2e", "grant_types": [grant, "refresh_token"], "token_endpoint_auth_method": "none",
+                    "redirect_uris": ["http://127.0.0.1:1/callback"]}
+    if scope:
+        registration["scope"] = scope
+    client_id = _oauth(server["registration_endpoint"], body=registration)["client_id"]
+    fields = {"client_id": client_id}
+    if scope:
+        fields["scope"] = scope
+    if resource:
+        fields["resource"] = resource
+    device = _oauth(server["device_authorization_endpoint"], fields)
+
+    cookie = login(user, password)
+    try:
+        status, page = _get(device["verification_uri_complete"], cookie)
+        parser = _ApproveForm()
+        parser.feed(page)
+        form = next((f for f in parser.forms if f["approve"]), None)
+        if status != 200 or form is None:
+            raise TokenError("no consent form for %s at %s (HTTP %d)" % (user, device["verification_uri_complete"], status))
+        status, page = _form(device["verification_uri"], form["fields"] + [("approve", "true")], cookie)
+        if status != 200:
+            raise TokenError("approving the device code as %s failed (HTTP %d): %s" % (user, status, page[:200]))
+    finally:
+        logout(cookie)
+    return _oauth(server["token_endpoint"], {"grant_type": grant, "device_code": device["device_code"], "client_id": client_id})
+
+
+def _get(url, cookie):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Cookie": cookie})) as response:
+            return response.status, response.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def jwt_claims(token):
+    """The claims of a JWT, unverified; for output only."""
+    part = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
