@@ -12,8 +12,8 @@ Everything the scripts write (XP home, fixture jar, logs) goes to `.tmp/mcp-e2e/
 
 ## Prerequisites
 
-- An XP 8 distribution with the MCP server, built from the XP MCP epic `epic/12627-xp-mcp-server`. In the XP checkout, run `./gradlew build -x check`; the install dir is `modules/runtime/build/install`.
-- The standard ID provider app, which serves the sign-in endpoint. XP development builds do not bundle it. `deploy.sh` takes `app-standardidprovider-<version>.jar` from `~/.enonic/distributions/*/system/40/` (any XP SDK the Enonic CLI downloaded), or from `IDPROVIDER_JAR`.
+- An XP 8 distribution with the MCP server, built from the XP MCP epic `epic/12627-xp-mcp-server`. In the XP checkout, run `./gradlew build -x check`; the install dir is `modules/runtime/build/install`. The descriptors declare `scopes`, so the XP must read scopes from MCP descriptors; `scopes.py` also needs it to check them for access tokens and offer `read:content` for the MCP endpoint.
+- The standard ID provider app, which serves the sign-in endpoint and, from 8.2, the OAuth consent page that `token.sh` and `scopes.py` need. XP development builds do not bundle it. `deploy.sh` takes `app-standardidprovider-<version>.jar` from `~/.enonic/distributions/*/system/40/` (any XP SDK the Enonic CLI downloaded), or from `IDPROVIDER_JAR`.
 - The JDK your XP build needs, plus `python3`, `curl`, `lsof` and `flock`.
 - Guillotine built from this repository: `NODE_OPTIONS=--max-old-space-size=8192 ./gradlew build` produces `build/libs/guillotine.jar`.
 
@@ -59,6 +59,7 @@ mcp-e2e/scripts/xp-stop.sh            # stops only the XP that xp-start.sh start
 - `answers.py`, anonymous and signed-in: the six questions (articles per author, my recent content, unused images, content in progress, items per type, broken links on landing pages), asked through the tools as `docs/mcp.adoc` describes and compared with `expected.json`, on `draft` and `master` when signed in and on `master` when anonymous.
 - `access.py open` and, after the config is rewritten with `mcp.allowAnonymous=false`, `access.py closed`: anonymous callers use every tool on `master` by default and none with `false`; signed-in callers are not affected; a signed-out session counts as anonymous.
 - `permissions.py`: the permission matrix. It signs in as each dataset user and as `su` itself and calls all five tools on `draft` and `master` as anonymous, `mcp-dave` (no project role), `mcp-erin` (viewer), `mcp-alice` (editor), `mcp-frank` (editor who cannot read `/restricted`), `mcp-carol` (editor who can read `/team` and `/restricted`) and `su`. Counts, paths, full text, buckets and references cover only what the caller can read, and a hidden item answers exactly like one that does not exist.
+- `scopes.py`, with access tokens from the device flow as `MCP_E2E_USER`: the MCP endpoint's resource metadata offers `read:content`; a token with `read:content`, `content`, `read` or `admin` uses every group as its user; a token with only `read:repo` gets 403 `insufficient_scope` naming `read:content`; a session and an anonymous caller are not limited by scopes.
 - `elevation.py`: the code paths that elevate over HTTP and the extension fields. Each document goes to the `query` tool and to Guillotine's HTTP endpoint with the same session. The query tool never shows more than HTTP; for `mcp-frank` it shows no default page template he cannot read and treats an unreadable `scopeKey` as missing, while HTTP still elevates (printed, not checked). URLs that XP builds with an administrator role must equal the HTTP answer; what they show is printed. The dataset app's extension resolvers see the caller and answer as over HTTP, and `describe-type` lists them under `appFields`.
 - `budget.py`, anonymous and signed-in, with `mcp.maxResultChars=2000`: a cut `query` result with its hint, and a `describe-type` that cannot fit. The `nextCursor` after a cut is covered by `FindBrokenReferencesToolTest`.
 - `redeploy`: removes `guillotine.jar` and puts it back without restarting XP; the tools and the HTTP GraphQL API go and come back.
@@ -67,7 +68,7 @@ mcp-e2e/scripts/xp-stop.sh            # stops only the XP that xp-start.sh start
 
 Config and deploy-folder changes hold a lock. When the run ends, also when it is interrupted, Guillotine's config file and `guillotine.jar` are put back as they were.
 
-The suites can also run on their own against any running XP with the dataset and anonymous callers allowed, for example `python3 -B mcp-e2e/checks/answers.py` (`-B` keeps `__pycache__` out of the source tree). Run on their own, they read `XP_URL`, `MCP_URL` and `XP_HOME` from the environment, unlike `login.sh`, so point `XP_URL` at the same XP when you pass them a cookie (see below); set `MCP_COOKIE` to the output of `scripts/login.sh` to run them signed in. `access.py` needs `ACCESS_COOKIE` instead, `permissions.py` and `elevation.py` sign in by themselves (dataset passwords with the same overrides as the dataset app, `su` with `XP_SU_PASSWORD`), and `budget.py` needs `mcp.maxResultChars=2000`.
+The suites can also run on their own against any running XP with the dataset and anonymous callers allowed, for example `python3 -B mcp-e2e/checks/answers.py` (`-B` keeps `__pycache__` out of the source tree). Run on their own, they read `XP_URL`, `MCP_URL` and `XP_HOME` from the environment, unlike `login.sh`, so point `XP_URL` at the same XP when you pass them a cookie (see below); set `MCP_COOKIE` to the output of `scripts/login.sh` to run them signed in. `access.py` needs `ACCESS_COOKIE` instead, `permissions.py`, `elevation.py` and `scopes.py` sign in by themselves (dataset passwords with the same overrides as the dataset app, `su` with `XP_SU_PASSWORD`), and `budget.py` needs `mcp.maxResultChars=2000`.
 
 ### Reading the output
 
@@ -86,6 +87,15 @@ mcp-e2e/scripts/login.sh logout "$cookie"
 ```
 
 `login.sh` posts `{"action":"login","user":...,"password":...}` to `/_/idprovider/system`; XP answers with a `JSESSIONID` cookie, and every MCP request that sends it as a `Cookie` header runs as that user.
+
+With an access token instead of a session:
+
+```sh
+token=$(mcp-e2e/scripts/token.sh read:content)  # or: token.sh <scope> <user> <password>
+env -u MCP_URL MCP_TOKEN="$token" XP_URL="${MCP_E2E_XP_URL:-http://localhost:8080}" python3 -B mcp-e2e/checks/tools.py
+```
+
+`token.sh` runs the device flow as a CLI would: it registers a client at XP's authorization server, asks for a device code with the scope and the MCP endpoint as `resource`, approves the code on the consent page with a session of the user, and exchanges it for a token. Every MCP request that sends the token as `Authorization: Bearer` runs as that user.
 
 ## Dataset
 

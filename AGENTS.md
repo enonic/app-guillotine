@@ -15,7 +15,7 @@ NODE_OPTIONS=--max-old-space-size=8192 ./gradlew test --tests 'com.enonic.app.gu
 
 ## MCP code
 
-- `src/main/resources/mcp/<group>/<group>.yaml` and `<group>.js`, for the groups `content`, `graphql` and `references`: one descriptor and one controller per group. Names, descriptions and input/output schemas in the descriptors are what the model sees; keep them in sync with the Java code and `docs/mcp.adoc`. Every descriptor declares `allow: role:system.everyone`. `McpDescriptorTest` checks that descriptors, controllers and registered tools match.
+- `src/main/resources/mcp/<group>/<group>.yaml` and `<group>.js`, for the groups `content`, `graphql` and `references`: one descriptor and one controller per group. Names, descriptions and input/output schemas in the descriptors are what the model sees; keep them in sync with the Java code and `docs/mcp.adoc`. Every descriptor declares `allow: role:system.everyone` and `scopes: [read:content]`; XP, not Guillotine, checks the scopes of access tokens. `McpDescriptorTest` checks that descriptors, controllers and registered tools match.
 - Each controller passes the call to `McpToolsBean.run(group, name, args)`.
 - `src/main/java/com/enonic/app/guillotine/mcp/`
   - `McpTools`: dispatch, the `mcp.enabled` check, the anonymous check (`mcp.allowAnonymous`), and turning exceptions into error results. A new tool is an `McpTool` (group, name, execute) registered in `McpTools.tools(...)` and declared in its group's descriptor.

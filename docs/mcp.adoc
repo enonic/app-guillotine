@@ -47,6 +47,8 @@ All tools are annotated as read-only, non-destructive, idempotent and closed-wor
 
 Who may call:: Anyone, signed in or anonymous: each group's descriptor declares `allow: role:system.everyone`. An operator can close every tool to anonymous callers with <<configuration#mcp, `mcp.allowAnonymous=false`>>; Guillotine then refuses their calls with an error that says so. The `references` tools run many backend queries per call; on an XP that anyone can reach, consider closing the tools to anonymous callers.
 
+Access tokens:: Each group's descriptor also declares `scopes: [read:content]`: the tools only read content and projects. A caller who sends an XP access token needs `read:content` in it or a scope that includes it, `content`, `read` or `admin`. A session and an anonymous call are not limited by scopes. The scope only lets a token in; what the tools return still depends on the user's permissions. XP checks the scope, not Guillotine (see <<limitations>>).
+
 What a caller can read:: Every call runs with the caller's own XP permissions; the tools never elevate them. Reading the `draft` branch needs a role in the project. An anonymous caller reads what is public, normally published content on `master`, and a request for `draft` fails. Filters, sorts and aggregations on `creator`, `modifier` and `owner` need a signed-in caller: they would tell an anonymous caller who changed which content, so `query` refuses them for anonymous calls (see <<permissions>>).
 
 [#permissions]
@@ -423,6 +425,7 @@ The tools are configured in `com.enonic.app.guillotine.cfg` with the `mcp.*` opt
 XP's MCP server is a development preview:
 
 * XP has no MCP sign-in yet (OAuth is planned); a session cookie is the way to call as a user. XP does not enforce a group's `allow` yet, so anonymous clients see all five tools in `tools/list` even where `mcp.allowAnonymous=false` makes Guillotine refuse their calls.
+* The `scopes` of a group need an XP that reads them from MCP descriptors and checks them for access tokens. Until then a token with any scope reaches the tools.
 * XP drops `null` items from arrays in tool results, so a list in `query` data can be shorter than GraphQL returned, and positions can shift.
 
 In Guillotine:

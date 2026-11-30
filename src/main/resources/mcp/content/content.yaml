@@ -1,6 +1,8 @@
 kind: MCP
 allow:
   - role:system.everyone
+scopes:
+  - read:content
 tools:
   - name: list-projects
     title: List content projects
