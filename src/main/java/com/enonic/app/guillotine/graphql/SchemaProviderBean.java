@@ -22,9 +22,4 @@ public class SchemaProviderBean
     {
         return schemaProviderSupplier.get().execute( query, variables == null ? Map.of() : variables.getMap() );
     }
-
-    public void invalidate()
-    {
-        schemaProviderSupplier.get().invalidate();
-    }
 }

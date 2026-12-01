@@ -29,6 +29,7 @@ import com.enonic.xp.content.ContentConstants;
 import com.enonic.xp.context.Context;
 import com.enonic.xp.context.ContextAccessor;
 import com.enonic.xp.context.ContextBuilder;
+import com.enonic.xp.event.EventPublisher;
 import com.enonic.xp.macro.MacroDescriptorService;
 import com.enonic.xp.portal.script.PortalScriptService;
 import com.enonic.xp.portal.url.PortalUrlService;
@@ -128,7 +129,8 @@ public class BaseGraphQLIntegrationTest
         addService( CmsFormFragmentService.class, cmsFormFragmentService );
 
         this.schemaProvider =
-            new SchemaProvider( serviceFacade, applicationService, extensionsExtractorService, guillotineConfigService );
+            new SchemaProvider( serviceFacade, applicationService, extensionsExtractorService, guillotineConfigService,
+                                mock( EventPublisher.class ) );
         addService( SchemaProvider.class, schemaProvider );
 
         createGraphQLApiBean();
