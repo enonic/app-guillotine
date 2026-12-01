@@ -7,12 +7,7 @@ exports.all = function (req) {
     return router.dispatch(req);
 };
 
-router.route('OPTIONS', '/?', (request) => {
-    return {
-        status: 204,
-        headers: corsLib.respondOptions(request),
-    };
-});
+router.route('OPTIONS', '/?', (request) => corsLib.respondOptions(request));
 
 router.post('/?', (req) => {
     const input = JSON.parse(req.body);
