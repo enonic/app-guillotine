@@ -10,12 +10,7 @@ exports.all = (req) => {
     return routerLib.dispatch(req);
 };
 
-routerLib.route('OPTIONS', '/?', (request) => {
-    return {
-        status: 204,
-        headers: corsLib.respondOptions(request),
-    };
-});
+routerLib.route('OPTIONS', '/?', (request) => corsLib.respondOptions(request));
 
 routerLib.get(
     `${STATIC_BASE_PATH}/{resourcePath:.+}`,
