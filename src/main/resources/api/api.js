@@ -6,10 +6,7 @@ function getHeaders(req) {
 }
 
 exports.options = function (req) {
-    return {
-        status: 204,
-        headers: corsLib.respondOptions(req),
-    }
+    return corsLib.respondOptions(req);
 };
 
 exports.get = function (req) {
