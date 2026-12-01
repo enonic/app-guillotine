@@ -105,8 +105,8 @@ def rpc(method, params, name="", cookie=None, token=None):
 
 
 def post_rpc(method, params, name="", cookie=None, token=None):
-    """One JSON-RPC request to the MCP endpoint; returns (HTTP status, response headers, raw text). cookie and token default to
-    MCP_COOKIE and MCP_TOKEN; pass "" for none."""
+    """One JSON-RPC request to the MCP endpoint; returns (HTTP status, response headers, raw text). Without cookie and token it
+    sends MCP_COOKIE and MCP_TOKEN; with either, only what is passed, "" for none."""
     params = dict(params)
     params["_meta"] = {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -117,10 +117,10 @@ def post_rpc(method, params, name="", cookie=None, token=None):
                "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": method}
     if name:
         headers["Mcp-Name"] = name
-    cookie = COOKIE if cookie is None else cookie
+    if cookie is None and token is None:
+        cookie, token = COOKIE, TOKEN
     if cookie:
         headers["Cookie"] = cookie
-    token = TOKEN if token is None else token
     if token:
         headers["Authorization"] = "Bearer " + token
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
