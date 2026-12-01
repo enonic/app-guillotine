@@ -4,6 +4,7 @@
 # back before it is released, also on interrupt. Output is also written to $LOG_DIR/run-all-<timestamp>.log.
 set -uo pipefail
 source "$(dirname "$0")/xp-env.sh"
+unset MCP_TOKEN  # each suite picks its caller; an exported token would turn the anonymous ones into signed-in ones
 CHECKS="$MCP_E2E_DIR/checks"
 DEPLOY="$XP_HOME/deploy"
 LOCK="$MCP_E2E_WORK/xp.lock"
