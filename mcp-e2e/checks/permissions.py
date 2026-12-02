@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """Permission matrix: every tool, called by real XP identities, sees exactly what XP's ACLs let that caller read.
 
-Callers: anonymous (needs mcp.allowAnonymous, on by default), mcp-dave (no project role), mcp-erin (viewer), mcp-alice (editor), mcp-frank
+Callers: mcp-dave (no project role), mcp-erin (viewer), mcp-alice (editor), mcp-frank
 (editor who can read /team but not /restricted), mcp-carol (editor who can read both) and su (administrator). /team and /restricted
 come from the "restricted" section of dataset.json; everything else is the regular dataset that expected.json describes.
 
 For each caller and branch it checks the visible projects, items, counts, aggregation buckets, references and labels, and that
 unreadable content never shows up by id, path, display name, count, bucket, label or error text: asking for a hidden item gives the
-same answer as asking for one that does not exist. The suite signs the users in itself and signs them out at the end."""
-import atexit
+same answer as asking for one that does not exist. The suite gets an access token for each
+caller itself."""
 import json
 import sys
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the source tree
 import xpmcp  # noqa: E402
-from xpmcp import (call, check, error_text, finish, info, load_dataset, load_expected, login, logout, ok, readable_error,  # noqa: E402
-                   sc, show)
+from xpmcp import (call, check, error_text, finish, info, load_dataset, load_expected, ok, sc, show,  # noqa: E402
+                   token_for)
 
 PROJECT = "mcp-test"
 ARTICLE = "com.example.mcpdataset:article"
@@ -23,7 +23,6 @@ FOLDER = "base:folder"
 IMAGE = "media:image"
 PRINCIPAL_ERROR = "Unauthorized: creator, modifier and owner need Content Studio access or an administrator role."
 MISSING_ID = "00000000-0000-4000-8000-000000000000"
-PRINCIPAL_REFUSAL = "holds user keys, and this call is anonymous"
 
 expected = load_expected()
 dataset = load_dataset()
@@ -31,22 +30,18 @@ READERS = {folder["name"]: set(folder["readers"]) | {"su"} for folder in dataset
 DRAFT_READERS = {"mcp-erin", "mcp-alice", "mcp-frank", "mcp-carol", "su"}
 SEC_PROJECT = dataset["security"]["project"]["id"]
 SEC_READERS = set(dataset["security"]["viewers"]) | {"su"}
-CALLERS = ["anonymous", "mcp-dave", "mcp-erin", "mcp-alice", "mcp-frank", "mcp-carol", "su"]
+CALLERS = ["mcp-dave", "mcp-erin", "mcp-alice", "mcp-frank", "mcp-carol", "su"]
 
 
 def paths_by_id():
     """Ids of /team and /restricted, read as su through the query tool."""
     query = ('{ guillotine { queryDsl(query: {boolean: {should: [{like: {field: "_path", value: "/content/team*"}}, '
              '{like: {field: "_path", value: "/content/restricted*"}}]}}, first: 20) { _id _path displayName } } }')
-    hits = sc(call("graphql", "query", {"project": PROJECT, "branch": "draft", "query": query}, cookie=COOKIES["su"]))
+    hits = sc(call("graphql", "query", {"project": PROJECT, "branch": "draft", "query": query}, token=TOKENS["su"]))
     return {h["_path"]: h for h in hits.get("data", {}).get("guillotine", {}).get("queryDsl", [])}
 
 
-COOKIES = {"anonymous": ""}
-# also on sys.exit and on a crash: sign out every session opened so far
-atexit.register(lambda: [logout(cookie) for cookie in COOKIES.values() if cookie])
-for name in CALLERS[1:]:
-    COOKIES[name] = login(name)
+TOKENS = {name: token_for(name) for name in CALLERS}
 HIDDEN = paths_by_id()
 if len(HIDDEN) != 6:
     sys.exit("Expected 6 items under /team and /restricted, got %s; redeploy dataset-app" % sorted(HIDDEN))
@@ -96,7 +91,7 @@ def query_data(result):
 
 def run(caller, branch):
     xpmcp.CALLER = "%s %s" % (caller, branch)
-    cookie = COOKIES[caller]
+    token = TOKENS[caller]
     base = {"project": PROJECT, "branch": branch}
     team, restricted = reads(caller, "team"), reads(caller, "restricted")
     # ids a caller may see without reading the item: references stored in content it can read
@@ -104,7 +99,7 @@ def run(caller, branch):
     total, by_type = expected_counts(caller, branch)
 
     def tool(group, name, arguments, scan=True):
-        r = call(group, name, dict(base, **arguments), cookie=cookie)
+        r = call(group, name, dict(base, **arguments), token=token)
         if scan:
             found = leaks(caller, r, allowed)
             check("%s %s: nothing unreadable in the result" % (name, json.dumps(arguments)[:60]), not found, found)
@@ -114,7 +109,7 @@ def run(caller, branch):
         for group, name, arguments in [("content", "describe-type", {}),
                                        ("graphql", "query", {"query": "{ guillotine { queryDsl(first: 1) { _path } } }"})]:
             r = tool(group, name, arguments)
-            words = ("master",) + (("role in project",) if caller != "anonymous" else ())
+            words = ("master", "role in project")
             check("%s on draft -> isError naming %s" % (name, " and ".join(words)),
                   r.get("isError") is True and all(w in error_text(r) for w in words), show(r))
         for name, arguments in [("find-unreferenced", {}), ("find-broken-references", {})]:
@@ -210,46 +205,35 @@ def run(caller, branch):
         check("query creator/modifier/owner each denied with the Content Studio message",
               all(hit.get(field) is None for field in ("creator", "modifier", "owner")) and
               errors == {field: PRINCIPAL_ERROR for field in ("creator", "modifier", "owner")}, show(r))
-    # principal index fields: signed-in callers filter, sort and aggregate on them; anonymous callers are refused
+    # principal index fields: every caller filters, sorts and aggregates on them
     by_modifier_query = ('{ guillotine { queryDslConnection(query: {matchAll: {}}, first: 0, aggregations: [{name: "modifier", '
                          'terms: {field: "modifier", size: 20}}]) { aggregationsAsJson } } }')
     su_query = ('query($f: String!) { guillotine { queryDslConnection(query: {term: {field: $f, value: {string: "user:system:su"}}}, '
                 'first: 0) { totalCount } } }')
     principal_calls = [
-        ("query aggregation on modifier", "graphql", "query", {"query": by_modifier_query}),
-        ("query filter on modifier through a variable", "graphql", "query", {"query": su_query, "variables": {"f": "modifier"}}),
         ("query sort on owner", "graphql", "query", {"query": '{ guillotine { getChildren(key: "/articles", sort: "owner DESC") '
                                                               '{ _path } } }'}),
         ("query filter on creator", "graphql", "query", {"query": '{ guillotine { queryDslConnection(query: {exists: '
                                                                     '{field: "creator"}}, first: 0) { totalCount } } }'}),
     ]
-    if caller == "anonymous":
-        for label, group, name, arguments in principal_calls:
-            r = tool(group, name, arguments)
-            check("%s is refused for anonymous callers" % label,
-                  readable_error(r, PRINCIPAL_REFUSAL, "need a signed-in caller"), show(r))
-        r = tool("graphql", "query", {"query": '{ guillotine { queryDslConnection(query: {matchAll: {}}, first: 0, aggregations: '
-                                               '[{name: "a", terms: {field: "data.author", size: 20}}]) { totalCount } } }'})
-        check("query aggregation on a data field still works for anonymous callers", ok(r) and not sc(r).get("errors"), show(r))
-    else:
-        r = tool("graphql", "query", {"query": by_modifier_query})
-        modifiers = (((sc(r).get("data", {}).get("guillotine", {}).get("queryDslConnection") or {}).get("aggregationsAsJson") or {})
-                     .get("modifier") or {}).get("buckets", [])
-        check("query aggregation on modifier works and counts readable items only",
-              bool(modifiers) and sum(b["docCount"] for b in modifiers) == total, show(r))
-        by_modifier = {b["key"]: b["docCount"] for b in modifiers}
-        r = tool("graphql", "query", {"query": su_query, "variables": {"f": "modifier"}})
-        count = (sc(r).get("data", {}).get("guillotine", {}).get("queryDslConnection") or {}).get("totalCount")
-        check("query filter on modifier su counts readable items only (%s, as its bucket)" % by_modifier.get("user:system:su"),
-              count is not None and count == by_modifier.get("user:system:su") and count > 0, show(r))
-        for label, group, name, arguments in principal_calls[2:]:
-            r = tool(group, name, arguments)
-            check("%s works for a signed-in caller" % label, ok(r) and not r.get("isError") and not sc(r).get("errors"), show(r))
+    r = tool("graphql", "query", {"query": by_modifier_query})
+    modifiers = (((sc(r).get("data", {}).get("guillotine", {}).get("queryDslConnection") or {}).get("aggregationsAsJson") or {})
+                 .get("modifier") or {}).get("buckets", [])
+    check("query aggregation on modifier works and counts readable items only",
+          bool(modifiers) and sum(b["docCount"] for b in modifiers) == total, show(r))
+    by_modifier = {b["key"]: b["docCount"] for b in modifiers}
+    r = tool("graphql", "query", {"query": su_query, "variables": {"f": "modifier"}})
+    count = (sc(r).get("data", {}).get("guillotine", {}).get("queryDslConnection") or {}).get("totalCount")
+    check("query filter on modifier su counts readable items only (%s, as its bucket)" % by_modifier.get("user:system:su"),
+          count is not None and count == by_modifier.get("user:system:su") and count > 0, show(r))
+    for label, group, name, arguments in principal_calls:
+        r = tool(group, name, arguments)
+        check("%s works" % label, ok(r) and not r.get("isError") and not sc(r).get("errors"), show(r))
     if team and not restricted:
         # Known XP behaviour, not a Guillotine check: XP builds page and media URLs as administrator.
         r = call("graphql", "query", dict(base, query='query($k: ID) { guillotine { get(key: $k) { ... on com_example_mcpdataset_Article '
                                                        '{ data { body { processedHtml links { pageUrl { path } } } } } } } }',
-                                          variables={"k": TEAM_ARTICLE}), cookie=cookie)
+                                          variables={"k": TEAM_ARTICLE}), token=token)
         info("XP url generation (processedHtml, Link.pageUrl) shows unreadable %s" % (leaks(caller, r, allowed) or "nothing"))
 
     r = tool("references", "find-unreferenced", {"count": 50})
@@ -272,11 +256,10 @@ def run(caller, branch):
 
 for caller in CALLERS:
     xpmcp.CALLER = caller
-    r = call("content", "list-projects", {}, cookie=COOKIES[caller])
+    r = call("content", "list-projects", {}, token=TOKENS[caller])
     s = sc(r)
     who = s.get("caller", {})
-    check("list-projects names the caller",
-          who == {"anonymous": True} if caller == "anonymous" else who.get("key") == "user:system:" + caller, show(r))
+    check("list-projects names the caller", who.get("key") == "user:system:" + caller, show(r))
     branch = s.get("defaultBranch")
     if caller == "mcp-dave":
         check("list-projects lists no project: draft, the default branch, needs a project role",

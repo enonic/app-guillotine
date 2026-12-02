@@ -2,7 +2,7 @@ package com.enonic.app.guillotine.mcp;
 
 /**
  * Guillotine's MCP tool groups, one descriptor and controller each under {@code mcp/<name>/}. Every group declares
- * {@code allow: role:system.everyone}; {@link McpTools} refuses anonymous callers in every group when {@code mcp.allowAnonymous} is false.
+ * {@code allow: role:system.authenticated}, and {@link McpTools} refuses anonymous calls.
  */
 public enum McpGroup
 {

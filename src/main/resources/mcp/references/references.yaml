@@ -1,6 +1,6 @@
 kind: MCP
 allow:
-  - role:system.everyone
+  - role:system.authenticated
 scopes:
   - read:content
 tools:

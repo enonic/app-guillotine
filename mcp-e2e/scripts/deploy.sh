@@ -45,6 +45,8 @@ for _ in $(seq 1 120); do
 done
 grep -q '\[mcp-dataset\] done' <<<"${line:-}" || {
     echo "No [mcp-dataset] done line in $XP_HOME/logs/console.log within 120s" >&2; exit 1; }
-wait_for 120 '"$(dirname "$0")/login.sh" >/dev/null 2>&1' || { echo "Sign-in at $XP_URL/_/idprovider/system does not work" >&2; exit 1; }
-echo "sign-in works for $MCP_E2E_USER"
-wait_app_settled com.enonic.app.guillotine "$copied" 120 'MCP_COOKIE=$("$(dirname "$0")/login.sh") projects_ok'
+wait_for 120 'MCP_TOKEN=$("$(dirname "$0")/token.sh" "$MCP_SCOPE" 2>/dev/null)' ||
+    { echo "No access token for $MCP_E2E_USER with scope $MCP_SCOPE; is the standard ID provider deployed?" >&2; exit 1; }
+export MCP_TOKEN
+echo "access token works for $MCP_E2E_USER"
+wait_app_settled com.enonic.app.guillotine "$copied" 120 projects_ok

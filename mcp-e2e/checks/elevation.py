@@ -2,7 +2,8 @@
 """Elevated code paths and extension fields: the query tool never shows a caller more than Guillotine's GraphQL API over HTTP shows
 the same caller, and where Guillotine's own code elevates over HTTP, it shows nothing the caller cannot read.
 
-Every document goes once to the query tool and once to the HTTP endpoint with the same session cookie. mcp-frank reads the site and
+Every document goes once to the query tool, with an access token of the caller, and once to the HTTP endpoint, with a session of
+the same caller. mcp-frank reads the site and
 the article of the mcp-sec project but not its templates folder; mcp-carol and su read both (the "security" section of dataset.json).
 Covered:
 - the default page template (pageTemplate; pageAsJson and components with resolveTemplate), which Guillotine resolves with the
@@ -19,7 +20,8 @@ import sys
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the source tree
 import xpmcp  # noqa: E402
-from xpmcp import call, check, error_text, finish, info, load_dataset, load_expected, login, logout, sc, show, gql  # noqa: E402
+from xpmcp import (call, check, error_text, finish, info, load_dataset, load_expected, login, logout, sc, show, gql,  # noqa: E402
+                   token_for)
 
 dataset = load_dataset()
 expected = load_expected()
@@ -34,8 +36,9 @@ TEMPLATE = "%s/%s" % (TEMPLATES, SEC["template"]["name"])
 TEMPLATE_READERS = set(SEC["templateReaders"]) | {"su"}
 CALLERS = ["mcp-frank", "mcp-carol", "su"]
 
-COOKIES = {"anonymous": ""}
-atexit.register(lambda: [logout(cookie) for cookie in COOKIES.values() if cookie])
+TOKENS = {name: token_for(name) for name in CALLERS}
+COOKIES = {}
+atexit.register(lambda: [logout(cookie) for cookie in COOKIES.values()])
 for name in CALLERS:
     COOKIES[name] = login(name)
 
@@ -44,7 +47,7 @@ def both(caller, project, branch, document, guillotine_args="", variables=None):
     """One document over the query tool and over HTTP; {G} in it stands for the guillotine field with its arguments."""
     mcp = call("graphql", "query", {"project": project, "branch": branch, "variables": variables or {},
                                     "query": document.replace("{G}", "guillotine" + ("(%s)" % guillotine_args if guillotine_args else ""))},
-               cookie=COOKIES[caller])
+               token=TOKENS[caller])
     args = 'project: "%s", branch: "%s"' % (project, branch) + (", " + guillotine_args if guillotine_args else "")
     http = gql(document.replace("{G}", "guillotine(%s)" % args), variables, cookie=COOKIES[caller])
     return mcp, http
@@ -67,11 +70,11 @@ def beyond_http(mcp, http):
 def hidden_needles():
     """Ids, paths, names and texts of what mcp-frank cannot read: mcp-sec's templates and mcp-test's /restricted, read as su."""
     template = sc(call("graphql", "query", {"project": SEC_PROJECT, "branch": "draft", "query":
-                       '{ guillotine { get(key: "%s") { _id parent { _id } } } }' % TEMPLATE}, cookie=COOKIES["su"]))
+                       '{ guillotine { get(key: "%s") { _id parent { _id } } } }' % TEMPLATE}, token=TOKENS["su"]))
     item = template.get("data", {}).get("guillotine", {}).get("get") or {}
     restricted = sc(call("graphql", "query", {"project": PROJECT, "branch": "draft", "query":
                          '{ guillotine { getChildren(key: "/restricted") { _id _path displayName } get(key: "/restricted") { _id } } }'},
-                         cookie=COOKIES["su"])).get("data", {}).get("guillotine", {})
+                         token=TOKENS["su"])).get("data", {}).get("guillotine", {})
     if not item or len(restricted.get("getChildren") or []) != 2:
         sys.exit("Missing %s:%s or the items of %s:/restricted; redeploy dataset-app" % (SEC_PROJECT, TEMPLATE, PROJECT))
     needles = [item["_id"], item["parent"]["_id"], TEMPLATES, SEC["template"]["displayName"], SEC["template"]["heading"],
@@ -147,7 +150,7 @@ EXT_DOC = ('{ {G} { readableArticleCount articleCountAsAdmin '
            'queryDsl(query: {term: {field: "type", value: {string: "%s"}}}, first: 1) { ... on %s { viewer } } } }' % (ARTICLE, ARTICLE_TYPE))
 READERS = {f["name"]: set(f["readers"]) | {"su"} for f in dataset["restricted"]["folders"]}
 RESTRICTED_ARTICLES = dataset["restricted"]["articles"]
-for caller, branch in [("anonymous", "master"), ("mcp-frank", "draft"), ("mcp-frank", "master"), ("mcp-carol", "draft"), ("su", "draft")]:
+for caller, branch in [("mcp-frank", "draft"), ("mcp-frank", "master"), ("mcp-carol", "draft"), ("su", "draft")]:
     xpmcp.CALLER = "%s %s" % (caller, branch)
     mcp, http = both(caller, PROJECT, branch, EXT_DOC)
     data = (sc(mcp).get("data") or {}).get("guillotine") or {}
@@ -155,7 +158,7 @@ for caller, branch in [("anonymous", "master"), ("mcp-frank", "draft"), ("mcp-fr
     regular = expected["countPerType"][branch][ARTICLE]
     check("extension fields answer as over HTTP", bool(data) and sc(mcp).get("data") == http.get("data"), [show(mcp), http])
     check("extension resolver sees the caller (%s)" % caller,
-          [h.get("viewer") for h in data.get("queryDsl", [])] == ["anonymous" if caller == "anonymous" else "user:system:" + caller], show(mcp))
+          [h.get("viewer") for h in data.get("queryDsl", [])] == ["user:system:" + caller], show(mcp))
     check("extension resolver counts only readable articles (%d)" % (regular + readable),
           data.get("readableArticleCount") == regular + readable, data.get("readableArticleCount"))
     check("extension resolver that elevates on purpose counts every article (%d), as over HTTP" % (regular + len(RESTRICTED_ARTICLES)),
@@ -164,7 +167,7 @@ for caller, branch in [("anonymous", "master"), ("mcp-frank", "draft"), ("mcp-fr
         frank_results.append(mcp)
 
 xpmcp.CALLER = "mcp-frank"
-r = call("content", "describe-type", {"project": PROJECT, "type": ARTICLE}, cookie=COOKIES["mcp-frank"])
+r = call("content", "describe-type", {"project": PROJECT, "type": ARTICLE}, token=TOKENS["mcp-frank"])
 check("describe-type lists the extension field viewer under appFields, with appFieldsNote",
       "viewer" in sc(r).get("appFields", []) and "another application" in sc(r).get("appFieldsNote", ""), show(r))
 frank_results.append(r)

@@ -1,6 +1,6 @@
 kind: MCP
 allow:
-  - role:system.everyone
+  - role:system.authenticated
 scopes:
   - read:content
 tools:
@@ -9,8 +9,8 @@ tools:
     description: >-
       Call this first. Returns who the caller is, the content projects they have a role in plus the configured default project
       (with parent layer, language and number of content items) and the project and branch other tools use when none is given.
-      Anonymous callers read only published content (master). When the user has not named a project and there is no
-      defaultProject, ask the user which project to use instead of guessing.
+      When the user has not named a project and there is no defaultProject, ask the user which project to use instead of
+      guessing.
     inputSchema:
       type: object
       properties: {}
@@ -21,13 +21,11 @@ tools:
         caller:
           type: object
           properties:
-            anonymous:
-              type: boolean
             key:
               type: string
             displayName:
               type: string
-          required: [anonymous]
+          required: [key]
           additionalProperties: false
         defaultProject:
           type: string

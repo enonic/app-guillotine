@@ -3,7 +3,6 @@ package com.enonic.app.guillotine;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -17,7 +16,6 @@ public class GuillotineConfigServiceTest
 
         assertTrue( service.isMcpEnabled() );
         assertEquals( "", service.getMcpDefaultProject() );
-        assertTrue( service.isMcpAllowAnonymous() );
         assertEquals( 20000, service.getMcpMaxResultChars() );
     }
 
@@ -28,15 +26,6 @@ public class GuillotineConfigServiceTest
         when( config.mcp_defaultProject() ).thenReturn( "  blog " );
 
         assertEquals( "blog", activate( config ).getMcpDefaultProject() );
-    }
-
-    @Test
-    public void testAllowAnonymousCanBeTurnedOff()
-    {
-        final GuillotineConfig config = defaults();
-        when( config.mcp_allowAnonymous() ).thenReturn( false );
-
-        assertFalse( activate( config ).isMcpAllowAnonymous() );
     }
 
     @Test

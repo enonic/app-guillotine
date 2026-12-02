@@ -7,7 +7,6 @@ import java.util.Map;
 import com.enonic.app.guillotine.GuillotineConfigService;
 import com.enonic.xp.content.ContentConstants;
 import com.enonic.xp.content.ContentPropertyNames;
-import com.enonic.xp.context.ContextAccessor;
 import com.enonic.xp.data.PropertySet;
 import com.enonic.xp.data.PropertyTree;
 import com.enonic.xp.node.Node;
@@ -22,15 +21,13 @@ import com.enonic.xp.repository.RepositoryNotFoundException;
 
 /**
  * Resolves the project and branch a tool reads from: the {@code project} argument, else {@code mcp.defaultProject}, else the caller's
- * only listed project; the {@code branch} argument, else {@code draft} for a signed-in caller and {@code master} for an anonymous one.
+ * only listed project; the {@code branch} argument, else {@code draft}.
  * A project counts as readable when the caller can read its content root, because {@link ProjectService#list()} omits projects that
  * are only publicly readable.
  */
 public class ProjectBranchResolver
 {
-    private static final String DRAFT = ContentConstants.BRANCH_DRAFT.toString();
-
-    private static final String MASTER = ContentConstants.BRANCH_MASTER.toString();
+    public static final String DEFAULT_BRANCH = ContentConstants.BRANCH_DRAFT.toString();
 
     private final ProjectService projectService;
 
@@ -48,18 +45,8 @@ public class ProjectBranchResolver
 
     public ProjectBranch resolve( final Map<String, ?> args )
     {
-        final String branch = args.get( ProjectBranch.BRANCH ) instanceof String value && !value.isEmpty() ? value : defaultBranch();
+        final String branch = args.get( ProjectBranch.BRANCH ) instanceof String value && !value.isEmpty() ? value : DEFAULT_BRANCH;
         return new ProjectBranch( resolveProject( args.get( ProjectBranch.PROJECT ), branch ), branch );
-    }
-
-    public static String defaultBranch()
-    {
-        return isAuthenticated() ? DRAFT : MASTER;
-    }
-
-    public static boolean isAuthenticated()
-    {
-        return ContextAccessor.current().getAuthInfo().isAuthenticated();
     }
 
     /**
