@@ -2,7 +2,7 @@
 """The scope every group declares, read:content, for callers with an XP access token. Needs an XP that reads scopes from MCP
 descriptors and checks them; the tokens come from the device flow as MCP_E2E_USER.
 - The protected resource metadata of the MCP endpoint offers read:content.
-- A token with read:content, or with a scope that includes it (content, read, admin), uses every group as its user.
+- A token with read:content, or with a scope that includes it (content, read:full, full), uses every group as its user.
 - A call without a token is challenged with 401 naming read:content, so a client knows which scope to ask for.
 - A token without read:content does not reach the tools: XP either issues no such token for the endpoint or refuses it with 403
   insufficient_scope naming read:content."""
@@ -42,7 +42,7 @@ def token(scope, resource=None):
     return answer["access_token"]
 
 
-for scope in ("read:content", "content", "read", "admin"):
+for scope in ("read:content", "content", "read:full", "full"):
     bearer = token(scope)
     if not bearer:
         continue
