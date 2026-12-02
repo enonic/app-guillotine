@@ -7,13 +7,13 @@ import os
 import sys
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the source tree
-from xpmcp import (CALLER, E2E_DIR, MAX_RESULT_CHARS, SIGNED_IN, call, check, check_sizes, error_text, finish, info,  # noqa: E402
+from xpmcp import (CALLER, E2E_DIR, MAX_RESULT_CHARS, USER, call, check, check_sizes, error_text, finish, info,  # noqa: E402
                    load_expected, ok, readable_error, sc, show)
 
 expected = load_expected()
-BRANCH = "draft" if SIGNED_IN else "master"
-# what a denied creator/modifier/owner field points to instead; anonymous callers cannot filter or aggregate on them either
-PRINCIPAL_ADVICE = "caller.key from list-projects" if SIGNED_IN else "need a signed-in caller too"
+BRANCH = "draft"
+# what a denied creator/modifier/owner field points to instead
+PRINCIPAL_ADVICE = "caller.key from list-projects"
 TOTAL = expected["totalItems"][BRANCH]
 
 
@@ -42,7 +42,7 @@ def envelope_ok(result):
 # One success per tool
 SUCCESS = [
     ("content", "list-projects", {}, lambda s: s.get("defaultProject") == "mcp-test" and s.get("defaultBranch") == BRANCH and
-     s.get("caller", {}).get("anonymous") is (not SIGNED_IN) and
+     s.get("caller", {}).get("key") == "user:system:" + USER and
      [p.get("itemCount") for p in s.get("projects", []) if p["name"] == "mcp-test"] == [TOTAL]),
     ("content", "describe-type", {}, lambda s: s.get("branch") == BRANCH and s.get("total") == TOTAL and
      any(t["name"] == "com.example.mcpdataset:article" and t.get("title") == "Article" and
@@ -134,9 +134,8 @@ check("find-unreferenced count 1 lists the first by path and says how many there
       s.get("total") == len(expected["unusedImages"][BRANCH]) and "Listed the first 1 of" in s.get("note", ""), show(r))
 
 # describe-type on every dataset type and branch the caller reads; each example query runs as given through the query tool
-BRANCHES = ["draft", "master"] if SIGNED_IN else ["master"]
 for type_name in ("article", "person", "landing"):
-    for branch in BRANCHES:
+    for branch in ("draft", "master"):
         r = call("content", "describe-type", {"type": type_name, "branch": branch})
         s = sc(r)
         examples = s.get("examples", [])

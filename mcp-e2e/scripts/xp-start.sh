@@ -15,7 +15,7 @@ if [ ! -d "$XP_HOME" ]; then
     hash=$(printf '%s' "$XP_SU_PASSWORD" | sha256sum | cut -d' ' -f1)
     echo "xp.suPassword={sha256}$hash" >> "$XP_HOME/config/system.properties"
 fi
-# The suites expect mcp-test as the default project and anonymous callers allowed; run-all.sh rewrites this file while it runs.
+# The suites expect mcp-test as the default project; run-all.sh rewrites this file while it runs.
 [ -f "$GUILLOTINE_CFG" ] || write_cfg "$BASE_CFG"
 mkdir -p "$XP_HOME/logs" "$XP_HOME/deploy"
 echo "XP_DIST=$XP_DIST XP_HOME=$XP_HOME engine=${XP_SCRIPT_ENGINE:-default}"

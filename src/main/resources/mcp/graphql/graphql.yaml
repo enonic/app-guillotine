@@ -1,6 +1,6 @@
 kind: MCP
 allow:
-  - role:system.everyone
+  - role:system.authenticated
 scopes:
   - read:content
 tools:
@@ -25,7 +25,7 @@ tools:
       with caller.key from list-projects, sorted by modifiedTime DESC. Limits: first and each aggregation's size at most 100,
       about 2,000 content items and 1,000 aggregation buckets per query, 10 nested levels. creator, modifier and owner are
       objects selected as modifier { value }; selecting them needs Content Studio access or an administrator role; filters, sorts and aggregations on
-      those index fields do not, but need a signed-in caller. Fields added by other applications run their code and may apply
+      those index fields do not. Fields added by other applications run their code and may apply
       their own access rules.
     inputSchema:
       type: object

@@ -96,8 +96,8 @@ public class ListProjectsToolTest
     {
         when( projectService.list() ).thenReturn( Projects.empty() );
 
-        assertEquals( Map.of( "caller", Map.of( "anonymous", true ), "defaultBranch", "master", "projects", List.of(), "note",
-                              ListProjectsTool.note( List.of(), false ) ), execute() );
+        assertEquals( Map.of( "caller", Map.of( "key", "user:system:alice", "displayName", "Alice" ), "defaultBranch", "draft", "projects", List.of(), "note",
+                              ListProjectsTool.note( List.of(), false ) ), asAlice( this::execute ) );
         assertTrue( ListProjectsTool.note( List.of(), false ).contains( "Ask the user for the project name" ) );
     }
 
@@ -123,12 +123,12 @@ public class ListProjectsToolTest
             Projects.from( List.of( project( "zeta", "Zeta", null, null ), project( "alpha", "Alpha", null, null ) ) ) );
         counts.put( "zeta", 3L );
 
-        final Map<String, Object> structured = execute();
+        final Map<String, Object> structured = asAlice( this::execute );
 
         assertFalse( structured.containsKey( "defaultProject" ) );
         assertEquals( List.of( Map.of( "name", "alpha", "displayName", "Alpha", "itemCount", 0 ),
                                Map.of( "name", "zeta", "displayName", "Zeta", "itemCount", 3 ) ), structured.get( "projects" ) );
-        assertEquals( List.of( "com.enonic.cms.alpha@master", "com.enonic.cms.zeta@master" ), countedIn );
+        assertEquals( List.of( "com.enonic.cms.alpha@draft", "com.enonic.cms.zeta@draft" ), countedIn );
         assertEquals( "There is no default project. Unless the user named the project, ask which of these projects to use.",
                       structured.get( "note" ) );
     }
@@ -140,7 +140,7 @@ public class ListProjectsToolTest
         when( projectService.list() ).thenReturn(
             Projects.from( List.of( project( "alpha", "Alpha", null, null ), project( "zeta", "Zeta", null, null ) ) ) );
 
-        final Map<String, Object> structured = execute();
+        final Map<String, Object> structured = asAlice( this::execute );
         assertEquals( "zeta", structured.get( "defaultProject" ) );
         assertNull( structured.get( "note" ) );
     }
@@ -151,7 +151,7 @@ public class ListProjectsToolTest
         when( configService.getMcpDefaultProject() ).thenReturn( "hidden" );
         when( projectService.list() ).thenReturn( Projects.from( List.of( project( "alpha", "Alpha", null, null ) ) ) );
 
-        final Map<String, Object> structured = execute();
+        final Map<String, Object> structured = asAlice( this::execute );
 
         assertNull( structured.get( "defaultProject" ) );
         assertEquals( 1, projects( structured ).size() );
@@ -162,10 +162,10 @@ public class ListProjectsToolTest
     {
         when( configService.getMcpDefaultProject() ).thenReturn( "public" );
         when( projectService.list() ).thenReturn( Projects.empty() );
-        when( resolver.readableProject( "public", "master" ) ).thenReturn( project( "public", "Public site", null, Locale.ENGLISH ) );
+        when( resolver.readableProject( "public", "draft" ) ).thenReturn( project( "public", "Public site", null, Locale.ENGLISH ) );
         counts.put( "public", 7L );
 
-        final Map<String, Object> structured = execute();
+        final Map<String, Object> structured = asAlice( this::execute );
 
         assertEquals( "public", structured.get( "defaultProject" ) );
         assertEquals( List.of( Map.of( "name", "public", "displayName", "Public site", "language", "en", "itemCount", 7 ) ),
@@ -195,7 +195,7 @@ public class ListProjectsToolTest
         when( configService.getMcpDefaultProject() ).thenReturn( "alpha" );
         when( projectService.list() ).thenReturn( Projects.from( List.of( project( "alpha", "Alpha", null, null ) ) ) );
 
-        assertEquals( "alpha", execute().get( "defaultProject" ) );
+        assertEquals( "alpha", asAlice( this::execute ).get( "defaultProject" ) );
         verifyNoInteractions( resolver );
     }
 
@@ -204,7 +204,7 @@ public class ListProjectsToolTest
     {
         when( projectService.list() ).thenReturn( Projects.from( List.of( project( "alpha", null, null, null ) ) ) );
 
-        assertEquals( "alpha", projects( execute() ).get( 0 ).get( "displayName" ) );
+        assertEquals( "alpha", projects( asAlice( this::execute ) ).get( 0 ).get( "displayName" ) );
     }
 
     @Test
@@ -213,14 +213,10 @@ public class ListProjectsToolTest
         when( projectService.list() ).thenReturn( Projects.from( List.of( project( "blog", "Blog", null, null ) ) ) );
 
         final Map<String, Object> signedIn = asAlice( this::execute );
-        final Map<String, Object> anonymous = execute();
 
         assertEquals( "draft", signedIn.get( "defaultBranch" ) );
-        assertEquals( Map.of( "anonymous", false, "key", "user:system:alice", "displayName", "Alice" ), signedIn.get( "caller" ) );
-        assertEquals( "master", anonymous.get( "defaultBranch" ) );
-        assertEquals( Map.of( "anonymous", true ), anonymous.get( "caller" ) );
+        assertEquals( Map.of( "key", "user:system:alice", "displayName", "Alice" ), signedIn.get( "caller" ) );
         assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "list-projects", signedIn ) );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "list-projects", anonymous ) );
     }
 
     @Test
@@ -233,7 +229,7 @@ public class ListProjectsToolTest
         }
         when( projectService.list() ).thenReturn( Projects.from( all ) );
 
-        final Map<String, Object> structured = execute();
+        final Map<String, Object> structured = asAlice( this::execute );
 
         assertTrue( McpJson.length( structured ) <= 20000, String.valueOf( McpJson.length( structured ) ) );
         assertEquals( true, structured.get( "truncated" ) );
@@ -286,9 +282,9 @@ public class ListProjectsToolTest
     {
         when( configService.getMcpDefaultProject() ).thenReturn( "public-no" );
         when( projectService.list() ).thenReturn( Projects.empty() );
-        when( resolver.readableProject( "public-no", "master" ) ).thenReturn( layer( "public-no", "Public (NO)", null, null, "public" ) );
+        when( resolver.readableProject( "public-no", "draft" ) ).thenReturn( layer( "public-no", "Public (NO)", null, null, "public" ) );
 
-        assertEquals( "public", projects( execute() ).get( 0 ).get( "parent" ) );
+        assertEquals( "public", projects( asAlice( this::execute ) ).get( 0 ).get( "parent" ) );
     }
 
     @Test

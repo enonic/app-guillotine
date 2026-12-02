@@ -32,8 +32,7 @@ public class McpToolsTest
         .build();
 
     private static final String ANONYMOUS_REFUSAL = "This tool needs a signed-in caller, and this call is anonymous. Do not retry; " +
-        "ask the user to sign in to Enonic XP, or ask the administrator to remove mcp.allowAnonymous=false from " +
-        "com.enonic.app.guillotine.cfg.";
+        "ask the user to connect the MCP client to Enonic XP with sign-in.";
 
     private GuillotineConfigService configService;
 
@@ -81,20 +80,8 @@ public class McpToolsTest
     }
 
     @Test
-    public void testAnonymousCallerUsesEveryGroupWhileAnonymousAccessIsOn()
+    public void testAnonymousCallerIsRefusedInEveryGroup()
     {
-        when( configService.isMcpAllowAnonymous() ).thenReturn( true );
-
-        assertEquals( "content", structured( tools.run( "content", "echo", "{}" ) ).get( "group" ) );
-        assertEquals( "graphql", structured( tools.run( "graphql", "echo", "{}" ) ).get( "group" ) );
-        assertEquals( "references", structured( tools.run( "references", "scan", "{}" ) ).get( "group" ) );
-    }
-
-    @Test
-    public void testAnonymousCallerIsRefusedInEveryGroupWhenTheOperatorTurnsAnonymousAccessOff()
-    {
-        when( configService.isMcpAllowAnonymous() ).thenReturn( false );
-
         assertEquals( ANONYMOUS_REFUSAL, errorText( tools.run( "content", "echo", "{}" ) ) );
         assertEquals( ANONYMOUS_REFUSAL, errorText( tools.run( "graphql", "echo", "{}" ) ) );
         assertEquals( ANONYMOUS_REFUSAL, errorText( tools.run( "references", "scan", "{}" ) ) );

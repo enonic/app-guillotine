@@ -35,12 +35,6 @@ public class ProjectBranchTest
                       } ) ) ).userMessage() );
         assertEquals( "Access denied: the caller cannot read branch master of project blog. Ask an administrator for read access to " +
                           "project blog.", asAlice( () -> new ProjectBranch( "blog", "master" ).accessDenied() ).userMessage() );
-        assertEquals( "Access denied: the caller cannot read branch draft of project blog. Anonymous callers read only published " +
-                          "content: omit branch or pass branch master.", ContextBuilder.copyOf( ContextAccessor.current() )
-                          .authInfo( AuthenticationInfo.unAuthenticated() )
-                          .build()
-                          .callWith( () -> new ProjectBranch( "blog", "draft" ).accessDenied() )
-                          .userMessage() );
     }
 
     @Test

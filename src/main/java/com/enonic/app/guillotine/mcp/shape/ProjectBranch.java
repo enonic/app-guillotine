@@ -65,10 +65,6 @@ public record ProjectBranch(String project, String branch)
     public ToolError accessDenied()
     {
         final String message = "Access denied: the caller cannot read branch " + branch + " of project " + project + ".";
-        if ( !ProjectBranchResolver.isAuthenticated() )
-        {
-            return new ToolError( message, "Anonymous callers read only published content: omit branch or pass branch master." );
-        }
         if ( ContentConstants.BRANCH_DRAFT.toString().equals( branch ) )
         {
             return new ToolError( message, "Pass branch master to read published content, or ask an administrator for a role in " +

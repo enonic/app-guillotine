@@ -51,16 +51,13 @@ These options control the <<mcp#, MCP tools>>. Add them to the same `com.enonic.
 mcp.enabled=true
 mcp.defaultProject=myproject
 mcp.maxResultChars=20000
-mcp.allowAnonymous=true
 ----
 
 `mcp.enabled`:: Enables the MCP tools. With `false`, every tool call returns an error that says the tools are disabled; XP still lists the tools. Default is `true`.
 
-`mcp.defaultProject`:: Project the MCP tools use when a call passes no `project`. It must be readable by the caller on the branch the call reads, or the call fails and asks for `project`. `list-projects` lists it, also to callers without a role in it, when they can read it. Default is empty: the caller's only listed project, if there is exactly one. XP lists projects only to callers with a role in them, so anonymous use needs this option.
+`mcp.defaultProject`:: Project the MCP tools use when a call passes no `project`. It must be readable by the caller on the branch the call reads, or the call fails and asks for `project`. `list-projects` lists it, also to callers without a role in it, when they can read it. Default is empty: the caller's only listed project, if there is exactly one. XP lists projects only to callers with a role in them, so callers without one need this option or a `project` argument.
 
 `mcp.maxResultChars`:: Maximum size in characters of the data of one MCP tool result, measured as compact JSON; larger results are cut and marked `truncated`. The response carries this data twice, as structured content and as text, so a whole response is about twice this size, plus escaping. Values below `1000` count as `1000`, and values above `1000000` as `1000000`. Default is `20000`.
-
-`mcp.allowAnonymous`:: Lets anonymous callers use every MCP tool. They read what is public, normally published content on `master`. With `false`, every tool refuses anonymous calls. Default is `true`.
 
 The `maxQueryTokens` limit also applies to documents passed to the MCP `query` tool.
 

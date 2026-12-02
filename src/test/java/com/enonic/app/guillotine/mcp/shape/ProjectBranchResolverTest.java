@@ -31,13 +31,10 @@ import com.enonic.xp.security.User;
 import com.enonic.xp.security.auth.AuthenticationInfo;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 public class ProjectBranchResolverTest
@@ -82,27 +79,13 @@ public class ProjectBranchResolverTest
     }
 
     @Test
-    public void testAnonymousDefaultsToMasterAndReadsAsAnonymous()
-    {
-        readable( "public", "master" );
-
-        final ProjectBranch resolved = anonymous( () -> resolver.resolve( Map.of( "project", "public" ) ) );
-
-        assertEquals( new ProjectBranch( "public", "master" ), resolved );
-        assertEquals( "com.enonic.cms.public", lastReadContext.get().getRepositoryId().toString() );
-        assertFalse( lastReadContext.get().getAuthInfo().isAuthenticated() );
-        verify( projectService, never() ).list();
-    }
-
-    @Test
-    public void testSignedInDefaultsToDraft()
+    public void testDefaultsToDraftAndReadsAsTheCaller()
     {
         readable( "blog", "draft" );
 
         assertEquals( new ProjectBranch( "blog", "draft" ), asEditor( () -> resolver.resolve( Map.of( "project", "blog" ) ) ) );
+        assertEquals( "com.enonic.cms.blog", lastReadContext.get().getRepositoryId().toString() );
         assertSame( EDITOR, lastReadContext.get().getAuthInfo() );
-        assertEquals( "draft", asEditor( ProjectBranchResolver::defaultBranch ) );
-        assertEquals( "master", anonymous( ProjectBranchResolver::defaultBranch ) );
     }
 
     @Test
@@ -111,20 +94,20 @@ public class ProjectBranchResolverTest
         readable( "blog", "draft" );
         readable( "blog", "master" );
 
-        assertEquals( "draft", anonymous( () -> resolver.resolve( Map.of( "project", "blog", "branch", "draft" ) ) ).branch() );
+        assertEquals( "draft", asEditor( () -> resolver.resolve( Map.of( "project", "blog", "branch", "draft" ) ) ).branch() );
         assertEquals( "master", asEditor( () -> resolver.resolve( Map.of( "project", "blog", "branch", "master" ) ) ).branch() );
     }
 
     @Test
     public void testUnreadableProjectIsToolError()
     {
-        readable( "blog", "draft" );
+        readable( "blog", "master" );
 
         for ( final String project : List.of( "blog", "missing", "nobranch", "Not A Valid Name!" ) )
         {
             final ToolError error =
-                assertThrows( ToolError.class, () -> anonymous( () -> resolver.resolve( Map.of( "project", project ) ) ) );
-            assertEquals( "Project '" + project + "' not found or not readable on master. Call list-projects to see available projects.",
+                assertThrows( ToolError.class, () -> asEditor( () -> resolver.resolve( Map.of( "project", project ) ) ) );
+            assertEquals( "Project '" + project + "' not found or not readable on draft. Call list-projects to see available projects.",
                           error.userMessage() );
         }
     }
@@ -133,10 +116,10 @@ public class ProjectBranchResolverTest
     public void testConfiguredDefaultIsUsedWithoutBeingListed()
     {
         when( configService.getMcpDefaultProject() ).thenReturn( "public" );
-        readable( "public", "master" );
+        readable( "public", "draft" );
 
-        assertEquals( new ProjectBranch( "public", "master" ), anonymous( () -> resolver.resolve( Map.of() ) ) );
-        assertEquals( new ProjectBranch( "public", "master" ), anonymous( () -> resolver.resolve( Map.of( "project", "" ) ) ) );
+        assertEquals( new ProjectBranch( "public", "draft" ), asEditor( () -> resolver.resolve( Map.of() ) ) );
+        assertEquals( new ProjectBranch( "public", "draft" ), asEditor( () -> resolver.resolve( Map.of( "project", "" ) ) ) );
     }
 
     @Test
@@ -145,9 +128,9 @@ public class ProjectBranchResolverTest
         when( configService.getMcpDefaultProject() ).thenReturn( "secret" );
         when( projectService.list() ).thenReturn( Projects.from( List.of( project( "other" ) ) ) );
 
-        final ToolError error = assertThrows( ToolError.class, () -> anonymous( () -> resolver.resolve( Map.of() ) ) );
+        final ToolError error = assertThrows( ToolError.class, () -> asEditor( () -> resolver.resolve( Map.of() ) ) );
 
-        assertEquals( "The default project 'secret' (mcp.defaultProject) is not readable on master. Pass the project argument; " +
+        assertEquals( "The default project 'secret' (mcp.defaultProject) is not readable on draft. Pass the project argument; " +
                           "call list-projects to see available projects.", error.userMessage() );
     }
 
@@ -183,7 +166,7 @@ public class ProjectBranchResolverTest
                       several.userMessage() );
 
         when( projectService.list() ).thenReturn( Projects.empty() );
-        assertThrows( ToolError.class, () -> anonymous( () -> resolver.resolve( Map.of() ) ) );
+        assertThrows( ToolError.class, () -> asEditor( () -> resolver.resolve( Map.of() ) ) );
     }
 
     @Test
@@ -208,14 +191,14 @@ public class ProjectBranchResolverTest
         readableRoots.put( "public/master", contentRoot( data ) );
         readable( "base", "master" );
 
-        final Project project = anonymous( () -> resolver.readableProject( "public", "master" ) );
+        final Project project = asEditor( () -> resolver.readableProject( "public", "master" ) );
 
         assertEquals( "public", project.getName().toString() );
         assertEquals( "Public site", project.getDisplayName() );
         assertEquals( "Open content", project.getDescription() );
         assertEquals( Locale.forLanguageTag( "nb-NO" ), project.getLanguage() );
         assertEquals( "base", project.getParent().toString() );
-        assertNull( anonymous( () -> resolver.readableProject( "base", "master" ) ).getParent() );
+        assertNull( asEditor( () -> resolver.readableProject( "base", "master" ) ).getParent() );
         assertNull( resolver.readableProject( null, "master" ) );
     }
 
@@ -242,11 +225,6 @@ public class ProjectBranchResolverTest
     private static Project project( final String name )
     {
         return Project.create().name( ProjectName.from( name ) ).build();
-    }
-
-    private static <T> T anonymous( final Callable<T> callable )
-    {
-        return ContextBuilder.create().authInfo( AuthenticationInfo.unAuthenticated() ).build().callWith( callable );
     }
 
     private static <T> T asEditor( final Callable<T> callable )

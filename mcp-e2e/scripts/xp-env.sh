@@ -22,17 +22,19 @@ export XP_SU_PASSWORD="${XP_SU_PASSWORD:-mcp-e2e-local}"
 export GUILLOTINE_JAR="${GUILLOTINE_JAR:-$REPO_ROOT/build/libs/guillotine.jar}"
 export FIXTURE_BUILD_DIR="${FIXTURE_BUILD_DIR:-$MCP_E2E_WORK/build}"
 export DATASET_JAR="${DATASET_JAR:-$FIXTURE_BUILD_DIR/dataset-app/libs/dataset-app.jar}"
-# The standard ID provider app serves the sign-in endpoint /_/idprovider/system that login.sh uses. XP development builds do not
+# The standard ID provider app serves sign-in and the OAuth consent page that access tokens need. XP development builds do not
 # bundle it; an XP SDK distribution downloaded by the Enonic CLI has it in system/40.
 if [ -z "${IDPROVIDER_JAR:-}" ]; then
     IDPROVIDER_JAR=$(ls -1 "$HOME"/.enonic/distributions/*/system/40/app-standardidprovider-*.jar 2>/dev/null | sort -V | tail -n 1 || true)
 fi
 export IDPROVIDER_JAR
-# Signed-in runs use this dataset user, an editor on mcp-test. The password is the local-only value from dataset.json.
+# The suites call as this dataset user, an editor on mcp-test. The password is the local-only value from dataset.json.
 export MCP_E2E_USER="${MCP_E2E_USER:-mcp-alice}"
 export MCP_E2E_PASSWORD="${MCP_E2E_PASSWORD:-alice-local-only!}"
+# The scope the suites' access tokens ask for. An XP whose MCP endpoint still takes only full needs MCP_SCOPE=full.
+export MCP_SCOPE="${MCP_SCOPE:-read:content}"
 export GUILLOTINE_CFG="$XP_HOME/config/com.enonic.app.guillotine.cfg"
-# The Guillotine config the suites expect: the dataset project as default; anonymous callers are allowed by default.
+# The Guillotine config the suites expect: the dataset project as default.
 BASE_CFG='mcp.defaultProject=mcp-test'
 GUILLOTINE_PREFIX="com.enonic.app.guillotine__"
 
@@ -61,7 +63,7 @@ is_local_xp() {
 }
 
 mcp_call() {
-    # mcp_call <method> <params-json> [extra curl args...]. Set MCP_COOKIE (from login.sh) to call as a signed-in user.
+    # mcp_call <method> <params-json> [extra curl args...]. Sends MCP_TOKEN (from token.sh) as the bearer token.
     local method="$1" params="$2"; shift 2
     local name
     name=$(printf '%s' "$params" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name",""))')
@@ -80,7 +82,7 @@ PY
     local headers=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream'
                    -H 'MCP-Protocol-Version: 2026-07-28' -H "Mcp-Method: $method")
     [ -n "$name" ] && headers+=(-H "Mcp-Name: $name")
-    [ -n "${MCP_COOKIE:-}" ] && headers+=(-H "Cookie: $MCP_COOKIE")
+    [ -n "${MCP_TOKEN:-}" ] && headers+=(-H "Authorization: Bearer $MCP_TOKEN")
     curl -sS "$MCP_URL" "${headers[@]}" --data "$body" "$@"
 }
 
@@ -126,7 +128,7 @@ wait_for() {
 }
 
 projects_ok() {
-    # Whether list-projects answers for the current caller (MCP_COOKIE, or anonymous).
+    # Whether list-projects answers for the caller of MCP_TOKEN.
     mcp_call tools/call "{\"name\":\"${GUILLOTINE_PREFIX}content__list-projects\",\"arguments\":{}}" |
         grep -q '"structuredContent":{"caller":'
 }

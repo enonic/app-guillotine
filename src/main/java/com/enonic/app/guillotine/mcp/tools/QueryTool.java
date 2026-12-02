@@ -71,9 +71,6 @@ public final class QueryTool
     private static final String PRINCIPAL_ADVICE = "Filters, sorts and aggregations on the modifier, creator and owner index " +
         "fields work without that role: for the caller's own edits filter on modifier with caller.key from list-projects, and to count per person aggregate on modifier.";
 
-    private static final String ANONYMOUS_PRINCIPAL_ADVICE = "Filters, sorts and aggregations on the modifier, creator and owner " +
-        "index fields need a signed-in caller too.";
-
     /**
      * The type in GraphQL validation errors about selections: "Field 'x' in type 'T' is undefined" and "Subselection required for
      * type 'T' of field 'x'", where T may carry list and non-null wrappers such as [Content]!.
@@ -173,9 +170,7 @@ public final class QueryTool
 
         final Document document = parse( query );
         final OperationDefinition operation = selectOperation( document, operationName );
-        final boolean anonymous = !ProjectBranchResolver.isAuthenticated();
-        final List<String> notes =
-            new ArrayList<>( QueryLimits.check( document, operation, variables, anonymous, schemaProvider::getSchema ) );
+        final List<String> notes = new ArrayList<>( QueryLimits.check( document, operation, variables, schemaProvider::getSchema ) );
         final ProjectBranch projectBranch = resolver.resolve( args );
         if ( PATH_WITHOUT_CONTENT_ROOT.matcher( query ).find() )
         {
@@ -203,7 +198,7 @@ public final class QueryTool
             GraphQlErrors.partialErrors( data, rawErrors, selectionHint( messages, schemaProvider.getSchema() ) );
         if ( messages.contains( GraphQlErrors.PRINCIPAL_DENIED ) )
         {
-            notes.add( principalAdvice() );
+            notes.add( PRINCIPAL_ADVICE );
         }
 
         final Map<String, Object> structured = projectBranch.putInto( new LinkedHashMap<>() );
@@ -290,7 +285,7 @@ public final class QueryTool
                 }
                 if ( PRINCIPAL_KEY_TYPE.equals( name ) )
                 {
-                    parts.add( "Its values need Content Studio access or an administrator role. " + principalAdvice() );
+                    parts.add( "Its values need Content Studio access or an administrator role. " + PRINCIPAL_ADVICE );
                 }
             }
         }
@@ -331,11 +326,6 @@ public final class QueryTool
     private static String letters( final String name )
     {
         return name.replaceAll( "[^A-Za-z0-9]", "" ).toLowerCase( Locale.ROOT );
-    }
-
-    private static String principalAdvice()
-    {
-        return ProjectBranchResolver.isAuthenticated() ? PRINCIPAL_ADVICE : ANONYMOUS_PRINCIPAL_ADVICE;
     }
 
     private static String requireQuery( final Object query )

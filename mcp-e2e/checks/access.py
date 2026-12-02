@@ -1,21 +1,11 @@
 #!/usr/bin/env python3
-"""Who may call which group. usage: access.py open|closed
-open:   mcp.allowAnonymous unset (default true). Anonymous callers use every group on master, without filters, sorts and
-        aggregations on creator, modifier and owner.
-closed: mcp.allowAnonymous=false. Anonymous callers are refused in every group; signed-in callers are not affected.
-Signed-in calls use the cookie in ACCESS_COOKIE; a second session, signed out with LOGOUT_COOKIE, must count as anonymous."""
-import os
+"""Who may reach the tools: only a caller with an access token for the MCP endpoint. A call without a token, or with an XP session
+cookie only, gets 401 with a Bearer challenge from XP before Guillotine runs. A token as MCP_E2E_USER uses every group as that user,
+on draft by default."""
 import sys
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the source tree
-from xpmcp import call, check, finish, ok, readable_error, sc, show  # noqa: E402
-
-MODE = sys.argv[1] if len(sys.argv) > 1 else ""
-if MODE not in ("open", "closed"):
-    sys.exit("usage: access.py open|closed")
-SIGNED = os.environ.get("ACCESS_COOKIE", "")
-if not SIGNED:
-    sys.exit("Set ACCESS_COOKIE to a session cookie from scripts/login.sh")
+from xpmcp import PREFIX, USER, call, check, finish, login, logout, ok, post_rpc, sc, show  # noqa: E402
 
 CALLS = [
     ("content", "list-projects", {}),
@@ -24,44 +14,36 @@ CALLS = [
     ("references", "find-unreferenced", {"count": 1}),
     ("references", "find-broken-references", {"path": "/landings"}),
 ]
+
+
+def refused(label, **caller):
+    status, headers, raw = post_rpc("tools/list", {}, **caller)
+    challenge = headers.get("WWW-Authenticate", "") if headers else ""
+    check("%s: tools/list -> 401 Bearer challenge" % label, status == 401 and challenge.startswith("Bearer"),
+          "HTTP %d, WWW-Authenticate: %r, body: %s" % (status, challenge, raw[:200]))
+    for group, tool, arguments in CALLS:
+        name = PREFIX + group + "__" + tool
+        status, _, raw = post_rpc("tools/call", {"name": name, "arguments": arguments}, name, **caller)
+        check("%s: %s -> 401" % (label, tool), status == 401, "HTTP %d, body: %s" % (status, raw[:200]))
+
+
 for group, tool, arguments in CALLS:
-    r = call(group, tool, arguments, cookie=SIGNED)
-    check("%s: signed-in %s works" % (MODE, tool), ok(r), show(r))
+    r = call(group, tool, arguments)
+    check("token: %s works" % tool, ok(r), show(r))
 
-    r = call(group, tool, arguments, cookie="")
-    if MODE == "open":
-        check("open: anonymous %s works on master" % tool, ok(r) and sc(r).get("branch", "master") == "master", show(r))
-    else:
-        check("closed: anonymous %s -> isError naming mcp.allowAnonymous=false" % tool,
-              readable_error(r, "signed-in", "mcp.allowAnonymous=false"), show(r))
+r = call("content", "list-projects", {})
+check("token: list-projects names %s and defaults to draft" % USER,
+      sc(r).get("caller", {}).get("key") == "user:system:" + USER and sc(r).get("defaultBranch") == "draft", show(r))
 
-r = call("content", "list-projects", {}, cookie=SIGNED)
-caller = sc(r).get("caller", {})
-check("%s: list-projects names the signed-in user and defaults to draft" % MODE,
-      caller.get("anonymous") is False and caller.get("key", "").startswith("user:system:") and sc(r).get("defaultBranch") == "draft",
-      show(r))
-if MODE == "open":
-    r = call("content", "list-projects", {}, cookie="")
-    check("open: anonymous list-projects says anonymous and defaults to master",
-          sc(r).get("caller") == {"anonymous": True} and sc(r).get("defaultBranch") == "master", show(r))
-    for group, tool, arguments in CALLS[1:]:
-        r = call(group, tool, dict(arguments, branch="draft"), cookie="")
-        check("open: anonymous %s on draft -> isError, only published content" % tool, readable_error(r, "draft", "master"), show(r))
-    principals = [
-        ("graphql", "query", {"query": '{ guillotine { queryDslConnection(query: {matchAll: {}}, first: 0, aggregations: '
-                                       '[{name: "m", terms: {field: "modifier"}}]) { totalCount } } }'}),
-    ]
-    for group, tool, arguments in principals:
-        r = call(group, tool, arguments, cookie=SIGNED)
-        check("open: signed-in %s aggregates on modifier" % tool, ok(r) and not sc(r).get("errors"), show(r))
-        r = call(group, tool, arguments, cookie="")
-        check("open: anonymous %s on modifier -> isError, needs a signed-in caller" % tool,
-              readable_error(r, "holds user keys, and this call is anonymous", "need a signed-in caller"), show(r))
+r = call("graphql", "query", {"query": '{ guillotine { queryDslConnection(query: {matchAll: {}}, first: 0, aggregations: '
+                                       '[{name: "m", terms: {field: "modifier"}}]) { totalCount } } }'})
+check("token: query aggregates on modifier", ok(r) and not sc(r).get("errors"), show(r))
 
-logged_out = os.environ.get("LOGOUT_COOKIE", "")
-if logged_out:
-    r = call("content", "list-projects", {}, cookie=logged_out)
-    check("%s: a signed-out session counts as anonymous" % MODE,
-          sc(r).get("caller") == {"anonymous": True} if MODE == "open" else readable_error(r, "anonymous"), show(r))
+refused("no token", cookie="", token="")
+session = login(USER)
+try:
+    refused("a session cookie only", cookie=session, token="")
+finally:
+    logout(session)
 
-finish("access " + MODE)
+finish("access")

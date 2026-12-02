@@ -64,7 +64,7 @@ public final class ListProjectsTool
     @Override
     public Map<String, Object> execute( final Map<String, Object> args )
     {
-        final String branch = ProjectBranchResolver.defaultBranch();
+        final String branch = ProjectBranchResolver.DEFAULT_BRANCH;
         final List<Project> candidates = new ArrayList<>( projectService.list().stream().toList() );
         addReadableDefault( candidates, branch );
         candidates.sort( Comparator.comparing( project -> project.getName().toString() ) );
@@ -121,12 +121,6 @@ public final class ListProjectsTool
     {
         final Map<String, Object> caller = new LinkedHashMap<>();
         final User user = ContextAccessor.current().getAuthInfo().getUser();
-        if ( !ProjectBranchResolver.isAuthenticated() || user == null )
-        {
-            caller.put( "anonymous", true );
-            return caller;
-        }
-        caller.put( "anonymous", false );
         caller.put( "key", user.getKey().toString() );
         caller.put( "displayName", displayName( user.getDisplayName() ) );
         return caller;

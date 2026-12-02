@@ -1,5 +1,5 @@
-"""Shared client for the suites: MCP calls to the local XP, anonymous, with the session cookie in MCP_COOKIE or with the access
-token in MCP_TOKEN, access tokens through the device flow, and PASS/FAIL output."""
+"""Shared client for the suites: MCP calls to the local XP with an access token, from MCP_TOKEN or through the device flow as
+MCP_E2E_USER with MCP_SCOPE, and PASS/FAIL output."""
 import base64
 import html.parser
 import json
@@ -14,10 +14,9 @@ E2E_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 XP_URL = os.environ.get("XP_URL", "http://localhost:8080")
 MCP_URL = os.environ.get("MCP_URL", XP_URL + "/api/system:mcp")
 GQL_URL = XP_URL + "/api/com.enonic.app.guillotine:graphql"
-COOKIE = os.environ.get("MCP_COOKIE", "")
-TOKEN = os.environ.get("MCP_TOKEN", "")
-SIGNED_IN = bool(COOKIE or TOKEN)
-CALLER = os.environ.get("MCP_CALLER") or ("signed-in" if SIGNED_IN else "anonymous")
+USER = os.environ.get("MCP_E2E_USER", "mcp-alice")
+SCOPE = os.environ.get("MCP_SCOPE", "read:content")
+CALLER = os.environ.get("MCP_CALLER") or USER
 PREFIX = "com.enonic.app.guillotine__"
 GROUPS = {
     "content": ["list-projects", "describe-type"],
@@ -106,7 +105,7 @@ def rpc(method, params, name="", cookie=None, token=None):
 
 def post_rpc(method, params, name="", cookie=None, token=None):
     """One JSON-RPC request to the MCP endpoint; returns (HTTP status, response headers, raw text). Without cookie and token it
-    sends MCP_COOKIE and MCP_TOKEN; with either, only what is passed, "" for none."""
+    sends the default token (see default_token); with either, only what is passed, "" for none."""
     params = dict(params)
     params["_meta"] = {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -118,7 +117,7 @@ def post_rpc(method, params, name="", cookie=None, token=None):
     if name:
         headers["Mcp-Name"] = name
     if cookie is None and token is None:
-        cookie, token = COOKIE, TOKEN
+        token = default_token()
     if cookie:
         headers["Cookie"] = cookie
     if token:
@@ -232,6 +231,26 @@ def authorization_server():
     """The metadata (RFC 8414) of the first authorization server the MCP endpoint names."""
     issuer = urllib.parse.urlsplit(protected_resource()["authorization_servers"][0])
     return get_json("%s://%s/.well-known/oauth-authorization-server%s" % (issuer.scheme, issuer.netloc, issuer.path.rstrip("/")))
+
+
+_tokens = {}
+
+
+def token_for(user, scope=None):
+    """An access token for the MCP endpoint as a dataset user (or su) from the device flow, with MCP_SCOPE unless scope is given;
+    one per user and scope for the whole run. Exits when XP refuses it."""
+    key = (user, SCOPE if scope is None else scope)
+    if key not in _tokens:
+        try:
+            _tokens[key] = access_token(user, key[1])["access_token"]
+        except TokenError as e:
+            sys.exit("No token for %s with scope %r: %s" % (user, key[1], e))
+    return _tokens[key]
+
+
+def default_token():
+    """MCP_TOKEN, else a token for MCP_E2E_USER."""
+    return os.environ.get("MCP_TOKEN") or token_for(USER)
 
 
 class TokenError(Exception):

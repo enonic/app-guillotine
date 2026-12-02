@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 """The six stakeholder questions answered through the tools as docs/mcp.adoc describes them, and compared with fixtures/expected.json.
-A signed-in caller is checked on draft and master; an anonymous caller on master, where questions that need sign-in must be refused
-with a reason."""
+The caller is checked on draft and master."""
 import json
 import sys
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the source tree
-from xpmcp import SIGNED_IN, call, check, check_sizes, finish, leaf, load_expected, ok, readable_error, sc, show  # noqa: E402
+from xpmcp import call, check, check_sizes, finish, leaf, load_expected, ok, sc, show  # noqa: E402
 
 expected = load_expected()
 CALLER_KEY = sc(call("content", "list-projects", {})).get("caller", {}).get("key", "")
 USER = CALLER_KEY.rsplit(":", 1)[-1]
-BRANCHES = ["draft", "master"] if SIGNED_IN else ["master"]
+BRANCHES = ["draft", "master"]
 ARTICLE = "com.example.mcpdataset:article"
 
 
@@ -45,13 +44,10 @@ for branch in BRANCHES:
     # Q2 what the caller worked on last: a term on modifier with caller.key from list-projects
     r = query("query($key: String) { guillotine { queryDsl(query: {term: {field: \"modifier\", value: {string: $key}}}, "
               "first: 100, sort: [{field: \"modifiedTime\", direction: DESC}, {field: \"_path\", direction: ASC}]) { _path } } }",
-              branch, key=CALLER_KEY or "user:system:anonymous")
-    if SIGNED_IN:
-        got = [c["_path"] for c in guillotine(r).get("queryDsl") or []]
-        check("Q2 %s modifier == caller.key, newest first == expected.recentlyModifiedByUser.%s.%s" % (branch, USER, branch),
-              ok(r) and got == expected["recentlyModifiedByUser"].get(USER, {}).get(branch), show(r))
-    else:
-        check("Q2 anonymous term on modifier -> isError asking to sign in", readable_error(r, "signed-in", "sign in"), show(r))
+              branch, key=CALLER_KEY)
+    got = [c["_path"] for c in guillotine(r).get("queryDsl") or []]
+    check("Q2 %s modifier == caller.key, newest first == expected.recentlyModifiedByUser.%s.%s" % (branch, USER, branch),
+          ok(r) and got == expected["recentlyModifiedByUser"].get(USER, {}).get(branch), show(r))
 
     # Q3 unused images
     r = call("references", "find-unreferenced", {"types": ["media:image"], "branch": branch})
@@ -99,10 +95,6 @@ for branch in BRANCHES:
     check("Q6 %s query get: the broken id is in the raw body, its link has no content, the other link resolves" % branch,
           deleted in (body.get("raw") or "") and contents.count(None) == 1 and {"_path": "/articles/article-01"} in contents,
           show(r))
-
-if not SIGNED_IN:
-    r = call("graphql", "query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 1) { _id } } }", "branch": "draft"})
-    check("anonymous draft -> isError: only published content", readable_error(r, "draft", "master"), show(r))
 
 check_sizes()
 finish("answers")

@@ -50,9 +50,7 @@ public final class DescribeTypeTool
      * Index fields every content item has but the GraphQL schema does not show, as their paths read in filters, sorts and
      * aggregations.
      */
-    static final Map<String, String> INDEX_FIELDS = indexFields( false );
-
-    static final Map<String, String> ANONYMOUS_INDEX_FIELDS = indexFields( true );
+    static final Map<String, String> INDEX_FIELDS = indexFields();
 
     static final String TYPES_NOTE = "Call describe-type again with one of these names as type for its fields and example queries.";
 
@@ -132,7 +130,7 @@ public final class DescribeTypeTool
             structured.put( "appFields", appFields );
             structured.put( "appFieldsNote", APP_DEFINED_NOTE );
         }
-        structured.put( "indexFields", ProjectBranchResolver.isAuthenticated() ? INDEX_FIELDS : ANONYMOUS_INDEX_FIELDS );
+        structured.put( "indexFields", INDEX_FIELDS );
         structured.put( "examples", TypeExamples.of( contentType, type.getName(), fields ) );
         final ResultBudget budget = ResultBudget.fromConfig( configService );
         final Map<String, Object> withoutFields = new LinkedHashMap<>( structured );
@@ -247,7 +245,7 @@ public final class DescribeTypeTool
             content.getFieldDefinition( field.getName() ) != null;
     }
 
-    private static Map<String, String> indexFields( final boolean anonymous )
+    private static Map<String, String> indexFields()
     {
         final Map<String, String> fields = new LinkedHashMap<>();
         fields.put( "type", "content type name" );
@@ -255,8 +253,7 @@ public final class DescribeTypeTool
         fields.put( "_references", "_id of each item this one references" );
         fields.put( "workflow.state", "IN_PROGRESS, PENDING_APPROVAL, REJECTED or READY; may be unset, so match ready items by " +
             "excluding the other three; lower case in buckets" );
-        fields.put( "creator, modifier, owner", "principal key, e.g. user:system:alice" +
-            ( anonymous ? "; filters, sorts and aggregations on them need a signed-in caller" : "" ) );
+        fields.put( "creator, modifier, owner", "principal key, e.g. user:system:alice" );
         fields.put( "createdTime, modifiedTime, publish.from, publish.to, publish.first", "instant" );
         return fields;
     }
