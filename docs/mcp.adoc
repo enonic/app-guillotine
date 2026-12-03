@@ -47,7 +47,7 @@ All tools are annotated as read-only, non-destructive, idempotent and closed-wor
 
 Who may call:: Signed-in users only. XP's MCP endpoint takes only requests with an XP access token issued for it (see <<#sign-in, Signing in>>), each group's descriptor declares `allow: role:system.authenticated`, and Guillotine refuses an anonymous call with an error that says so.
 
-Access tokens:: Each group's descriptor also declares `scopes: [read:content]`: the tools only read content and projects. A token needs `read:content` or a scope that includes it, `content`, `read:full` or `full`. The scope only lets a token in; what the tools return still depends on the user's permissions. XP checks the scope, not Guillotine (see <<limitations>>).
+Access tokens:: Every tool also declares `scopes: [read:content]`: the tools only read content and projects. Calling a tool needs a token with `read:content` or a scope that includes it, `content`, `read:full` or `full`; a token without it gets `403` with an `insufficient_scope` challenge naming `read:content`. The scope only lets a token in; what the tools return still depends on the user's permissions. XP checks the scope, not Guillotine (see <<limitations>>).
 
 What a caller can read:: Every call runs with the caller's own XP permissions; the tools never elevate them. Reading the `draft` branch needs a role in the project; `master` holds published content.
 
@@ -108,7 +108,7 @@ http://localhost:8080/api/system:mcp
 
 Every request to the endpoint needs an XP access token issued for it; a request without one, or with a session cookie only, gets `401`. An MCP client gets the token with OAuth:
 
-. Its first request has no token. XP answers `401` with a `WWW-Authenticate: Bearer` challenge that names the scope to ask for and points to the endpoint's protected resource metadata, which names XP's authorization server.
+. Its first request has no token. XP answers `401` with a `WWW-Authenticate: Bearer` challenge that points to the endpoint's protected resource metadata, which names XP's authorization server and the scopes it offers, `read:content` among them.
 . The client sends the user to that server. The user signs in to XP and approves the client on the consent page.
 . The client sends the token as `Authorization: Bearer` with every request. The token is issued for this endpoint only, and every call runs as the user who signed in.
 
@@ -402,7 +402,7 @@ The tools are configured in `com.enonic.app.guillotine.cfg` with the `mcp.*` opt
 
 XP's MCP server is a development preview:
 
-* XP must know `scopes` in MCP descriptors. An XP that does not know them refuses the descriptors that declare them, so none of Guillotine's tools appear. XP also needs to check each group's `scopes` for access tokens and offer them for its MCP endpoint; until it does, the endpoint decides which scope a token needs, and an XP build may ask for `full`.
+* XP must know `scopes` on MCP tools. An XP that does not know them refuses the descriptors that declare them, so none of Guillotine's tools appear; an earlier XP build may also ask for `full` for the whole endpoint.
 * XP drops `null` items from arrays in tool results, so a list in `query` data can be shorter than GraphQL returned, and positions can shift.
 
 In Guillotine:
