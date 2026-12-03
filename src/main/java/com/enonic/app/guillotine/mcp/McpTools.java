@@ -20,6 +20,7 @@ import com.enonic.app.guillotine.mcp.tools.FindBrokenReferencesTool;
 import com.enonic.app.guillotine.mcp.tools.FindUnreferencedTool;
 import com.enonic.app.guillotine.mcp.tools.ListProjectsTool;
 import com.enonic.app.guillotine.mcp.tools.QueryTool;
+import com.enonic.xp.context.ContextAccessor;
 
 /**
  * Runs one tool call: checks {@code mcp.enabled} and the caller, reads the arguments and turns every failure into an {@code isError}
@@ -84,11 +85,10 @@ public final class McpTools
                                         "." );
         }
 
-        if ( !ProjectBranchResolver.isAuthenticated() && !configService.isMcpAllowAnonymous() )
+        if ( !ContextAccessor.current().getAuthInfo().isAuthenticated() )
         {
             return McpResult.error( new ToolError( "This tool needs a signed-in caller, and this call is anonymous.",
-                                                   "Do not retry; ask the user to sign in to Enonic XP, or ask the administrator to " +
-                                                       "remove mcp.allowAnonymous=false from com.enonic.app.guillotine.cfg." ) );
+                                                   "Do not retry; ask the user to connect the MCP client to Enonic XP with sign-in." ) );
         }
 
         final Map<String, Object> args;

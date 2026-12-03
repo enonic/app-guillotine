@@ -52,14 +52,18 @@ public class McpDescriptorTest
     }
 
     @Test
-    public void testEveryDescriptorAllowsEveryone()
+    public void testEveryDescriptorAllowsSignedInCallersAndEveryToolTakesReadContent()
     {
         for ( final McpGroup group : describedGroups() )
         {
             final Map<String, Object> descriptor = ToolDescriptor.descriptor( group );
             assertEquals( "MCP", descriptor.get( "kind" ) );
-            assertEquals( List.of( "role:system.everyone" ), descriptor.get( "allow" ), group.groupName() );
+            assertEquals( List.of( "role:system.authenticated" ), descriptor.get( "allow" ), group.groupName() );
             assertEquals( Set.of( "kind", "allow", "tools" ), descriptor.keySet() );
+            for ( final Map<String, Object> tool : ToolDescriptor.tools( group ) )
+            {
+                assertEquals( List.of( "read:content" ), tool.get( "scopes" ), (String) tool.get( "name" ) );
+            }
         }
     }
 

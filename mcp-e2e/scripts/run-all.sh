@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Every check on the running local XP, as an anonymous and as a signed-in caller, plus config changes and an app redeploy without
-# restart. Exit 1 on any FAIL. Config and deploy-folder changes run under a lock; Guillotine's config file and guillotine.jar are put
+# Every check on the running local XP with access tokens, plus config changes and an app redeploy without restart. Exit 1 on any FAIL. Config and deploy-folder changes run under a lock; Guillotine's config file and guillotine.jar are put
 # back before it is released, also on interrupt. Output is also written to $LOG_DIR/run-all-<timestamp>.log.
 set -uo pipefail
 source "$(dirname "$0")/xp-env.sh"
@@ -42,26 +41,20 @@ tool_count() {
 import json, sys
 print(sum(1 for t in json.load(sys.stdin)["result"]["tools"] if t["name"].startswith(sys.argv[1])))' "$GUILLOTINE_PREFIX" 2>/dev/null
 }
-anonymous_open() { MCP_COOKIE= projects_ok; }
-anonymous_refused() {
-    MCP_COOKIE= mcp_call tools/call "{\"name\":\"${GUILLOTINE_PREFIX}content__list-projects\",\"arguments\":{}}" |
-        grep -q 'mcp.allowAnonymous=false'
-}
 query_truncated() {
-    MCP_COOKIE= mcp_call tools/call "{\"name\":\"${GUILLOTINE_PREFIX}graphql__query\",\"arguments\":{\"query\":\"{ guillotine { queryDsl(query: {matchAll: {}}, first: 100) { _path displayName } } }\"}}" |
+    mcp_call tools/call "{\"name\":\"${GUILLOTINE_PREFIX}graphql__query\",\"arguments\":{\"query\":\"{ guillotine { queryDsl(query: {matchAll: {}}, first: 100) { _path displayName } } }\"}}" |
         grep -q '"truncated":true'
 }
 graphql_up() {
     curl -s "$XP_URL/api/com.enonic.app.guillotine:graphql" -H 'Content-Type: application/json' --data '{"query":"{__typename}"}' |
         grep -q '"__typename":"Query"'
 }
-guillotine_ready() { [ "$(tool_count)" = 5 ] && anonymous_open && MCP_COOKIE="$SIGNED" projects_ok; }
+guillotine_ready() { [ "$(tool_count)" = 5 ] && projects_ok; }
 
 restore() {
     rm -f "$DEPLOY"/*.jar.part "$GUILLOTINE_CFG.part"
     [ -f "$DEPLOY/guillotine.jar" ] || deploy_jar "$BACKUP/guillotine.jar" guillotine.jar
     if [ -f "$BACKUP/guillotine.cfg" ]; then cp "$BACKUP/guillotine.cfg" "$GUILLOTINE_CFG"; else rm -f "$GUILLOTINE_CFG"; fi
-    [ -n "${SIGNED:-}" ] && "$MCP_E2E_DIR/scripts/login.sh" logout "$SIGNED"
 }
 
 exec 9>"$LOCK"
@@ -76,41 +69,30 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 START=$(console_lines)
 
+MCP_TOKEN=$("$MCP_E2E_DIR/scripts/token.sh" "$MCP_SCOPE") ||
+    { echo "No access token for $MCP_E2E_USER with scope $MCP_SCOPE; is the standard ID provider deployed (scripts/deploy.sh)?" >&2
+      exit 1; }
+export MCP_TOKEN
 write_cfg "$BASE_CFG"
-wait_for 30 anonymous_open || { echo "Guillotine does not answer anonymous calls with $BASE_CFG" >&2; exit 1; }
-SIGNED=$("$MCP_E2E_DIR/scripts/login.sh") || { echo "Sign-in failed; is the standard ID provider deployed (scripts/deploy.sh)?" >&2; exit 1; }
-SIGNED_OUT=$("$MCP_E2E_DIR/scripts/login.sh") && "$MCP_E2E_DIR/scripts/login.sh" logout "$SIGNED_OUT" ||
-    { echo "Could not prepare a signed-out session" >&2; exit 1; }
-echo "      signed-in caller: $MCP_E2E_USER"
+wait_for 30 projects_ok || { echo "Guillotine does not answer $MCP_E2E_USER with $BASE_CFG" >&2; exit 1; }
+echo "      caller: $MCP_E2E_USER, scope $MCP_SCOPE"
 
-for caller in anonymous signed-in; do
-    cookie=""; [ "$caller" = signed-in ] && cookie="$SIGNED"
-    suite "catalog [$caller]" env MCP_COOKIE="$cookie" python3 "$CHECKS/catalog.py"
-    suite "tools [$caller]" env MCP_COOKIE="$cookie" python3 "$CHECKS/tools.py"
-    suite "answers [$caller]" env MCP_COOKIE="$cookie" python3 "$CHECKS/answers.py"
-done
-suite "access open" env MCP_CALLER=both ACCESS_COOKIE="$SIGNED" LOGOUT_COOKIE="$SIGNED_OUT" python3 "$CHECKS/access.py" open
+suite "catalog" python3 "$CHECKS/catalog.py"
+suite "tools" python3 "$CHECKS/tools.py"
+suite "answers" python3 "$CHECKS/answers.py"
+suite "access" python3 "$CHECKS/access.py"
 suite "permissions" python3 "$CHECKS/permissions.py"
 suite "elevation" python3 "$CHECKS/elevation.py"
-
-write_cfg "$BASE_CFG"$'\nmcp.allowAnonymous=false'
-if wait_for 30 anonymous_refused; then
-    suite "access closed" env MCP_CALLER=both ACCESS_COOKIE="$SIGNED" python3 "$CHECKS/access.py" closed
-else
-    SUMMARY+=("FAIL  access closed (mcp.allowAnonymous=false not applied within 30s)"); fail=1
-fi
+suite "scopes" env MCP_CALLER=token python3 "$CHECKS/scopes.py"
 
 write_cfg "$BASE_CFG"$'\nmcp.maxResultChars=2000'
 if wait_for 30 query_truncated; then
-    for caller in anonymous signed-in; do
-        cookie=""; [ "$caller" = signed-in ] && cookie="$SIGNED"
-        suite "budget [$caller]" env MCP_COOKIE="$cookie" MCP_MAX_RESULT_CHARS=2000 python3 "$CHECKS/budget.py"
-    done
+    suite "budget" env MCP_MAX_RESULT_CHARS=2000 python3 "$CHECKS/budget.py"
 else
     SUMMARY+=("FAIL  budget (mcp.maxResultChars=2000 not applied within 30s)"); fail=1
 fi
 write_cfg "$BASE_CFG"
-wait_for 30 '! query_truncated && anonymous_open' || { echo "FAIL  config $BASE_CFG not applied again within 30s"; fail=1; }
+wait_for 30 '! query_truncated && projects_ok' || { echo "FAIL  config $BASE_CFG not applied again within 30s"; fail=1; }
 
 redeploy() {
     local start
@@ -120,7 +102,7 @@ redeploy() {
     check "  Guillotine's HTTP GraphQL API is gone with it" "wait_for 30 '! graphql_up'"
     start=$(console_lines)
     deploy_jar "$BACKUP/guillotine.jar" guillotine.jar
-    check "redeploy without XP restart: settled with 5 tools, anonymous and signed-in calls working within 90s" \
+    check "redeploy without XP restart: settled with 5 tools and list-projects working within 90s" \
         "wait_app_settled com.enonic.app.guillotine $start 90 guillotine_ready"
     check "  Guillotine's HTTP GraphQL API answers again" "graphql_up"
 }

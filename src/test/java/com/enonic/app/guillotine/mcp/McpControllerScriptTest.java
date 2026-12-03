@@ -149,7 +149,7 @@ public class McpControllerScriptTest
         final Map<String, Object> structured = structured( result );
         final Map<String, Object> withoutNote = new HashMap<>( structured );
         assertTrue( ( (String) withoutNote.remove( "note" ) ).startsWith( "Only projects the caller has a role in" ), structured.toString() );
-        assertEquals( Map.of( "caller", Map.of( "anonymous", false, "key", "user:system:alice", "displayName", "Alice" ),
+        assertEquals( Map.of( "caller", Map.of( "key", "user:system:alice", "displayName", "Alice" ),
                               "defaultProject", "blog", "defaultBranch", "draft", "projects",
                               List.of( Map.of( "name", "blog", "displayName", "Blog", "parent", "base", "itemCount", 12 ) ) ),
                       withoutNote );
@@ -180,17 +180,16 @@ public class McpControllerScriptTest
     }
 
     @Test
-    public void testAnonymousCallerGetsTheToolsByDefaultAndTheRefusalAsAnErrorResultWhenTurnedOff()
+    public void testAnonymousCallerGetsTheRefusalAsAnErrorResultInEveryGroup()
     {
-        final Map<String, Object> structured = structured( execute( CONTENT_CONTROLLER, "list-projects", Map.of() ) );
-        assertEquals( Map.of( "anonymous", true ), structured.get( "caller" ) );
-        assertEquals( "master", structured.get( "defaultBranch" ) );
-
-        doReturn( false ).when( configService ).isMcpAllowAnonymous();
-
-        final Map<String, Object> refused = execute( CONTENT_CONTROLLER, "list-projects", Map.of() );
-        assertEquals( true, refused.get( "isError" ) );
-        assertTrue( text( refused ).contains( "mcp.allowAnonymous=false" ), () -> text( refused ) );
+        for ( final Map.Entry<String, String> call : Map.of( CONTENT_CONTROLLER, "list-projects", GRAPHQL_CONTROLLER, "query",
+                                                             REFERENCES_CONTROLLER, "find-broken-references" ).entrySet() )
+        {
+            final Map<String, Object> refused = execute( call.getKey(), call.getValue(),
+                                                         Map.of( "query", "{ guillotine { getSite { _id } } }" ) );
+            assertEquals( true, refused.get( "isError" ), call.getValue() );
+            assertTrue( text( refused ).contains( "this call is anonymous" ), () -> text( refused ) );
+        }
     }
 
     @Test
@@ -215,20 +214,6 @@ public class McpControllerScriptTest
     }
 
     @Test
-    public void testQueryServesAnonymousCallersUntilTheOperatorTurnsThemOff()
-    {
-        final Map<String, Object> args = Map.of( "query", "{ guillotine { getSite { _id } } }" );
-
-        assertEquals( "master", structured( execute( GRAPHQL_CONTROLLER, "query", args ) ).get( "branch" ) );
-
-        doReturn( false ).when( configService ).isMcpAllowAnonymous();
-
-        final Map<String, Object> refused = execute( GRAPHQL_CONTROLLER, "query", args );
-        assertEquals( true, refused.get( "isError" ) );
-        assertTrue( text( refused ).contains( "mcp.allowAnonymous=false" ), () -> text( refused ) );
-    }
-
-    @Test
     public void testReferenceScansThroughTheReferencesControllerAreTheToolResults()
     {
         for ( final Map.Entry<String, Map<String, Object>> call : Map.of( "find-unreferenced",
@@ -248,19 +233,6 @@ public class McpControllerScriptTest
                                                                                                                         call.getValue() ) ) ) ),
                           normalized( result ) );
         }
-    }
-
-    @Test
-    public void testReferenceScansServeAnonymousCallersOnMasterUntilTheOperatorTurnsThemOff()
-    {
-        final Map<String, Object> structured = structured( execute( REFERENCES_CONTROLLER, "find-broken-references", Map.of() ) );
-        assertEquals( "master", structured.get( "branch" ) );
-
-        doReturn( false ).when( configService ).isMcpAllowAnonymous();
-
-        final Map<String, Object> refused = execute( REFERENCES_CONTROLLER, "find-broken-references", Map.of() );
-        assertEquals( true, refused.get( "isError" ) );
-        assertTrue( text( refused ).contains( "mcp.allowAnonymous=false" ), () -> text( refused ) );
     }
 
     @Test

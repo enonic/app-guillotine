@@ -23,7 +23,7 @@ WARNING: XP's MCP server is in development and is not part of a released XP vers
 * An XP build with the MCP endpoint `/api/system:mcp`.
 * Guillotine installed on that XP. The tools are on by default; see <<configuration#mcp, MCP configuration>>.
 * An MCP client that supports protocol revision `2026-07-28` over HTTP.
-* For signed-in use, which reading `draft` needs: the standard ID provider app, which every XP distribution installs, to get a session; see <<#sign-in, Signing in>>.
+* An MCP client that signs in with OAuth, and an ID provider on that XP that serves XP's OAuth sign-in and consent; see <<#sign-in, Signing in>>.
 
 [#tools-overview]
 == Tools and groups
@@ -45,35 +45,27 @@ All tools are annotated as read-only, non-destructive, idempotent and closed-wor
 [#access]
 == Access
 
-Who may call:: Anyone, signed in or anonymous: each group's descriptor declares `allow: role:system.everyone`. An operator can close every tool to anonymous callers with <<configuration#mcp, `mcp.allowAnonymous=false`>>; Guillotine then refuses their calls with an error that says so. The `references` tools run many backend queries per call; on an XP that anyone can reach, consider closing the tools to anonymous callers.
+Who may call:: Signed-in users only. XP's MCP endpoint takes only requests with an XP access token issued for it (see <<#sign-in, Signing in>>), each group's descriptor declares `allow: role:system.authenticated`, and Guillotine refuses an anonymous call with an error that says so.
 
-What a caller can read:: Every call runs with the caller's own XP permissions; the tools never elevate them. Reading the `draft` branch needs a role in the project. An anonymous caller reads what is public, normally published content on `master`, and a request for `draft` fails. Filters, sorts and aggregations on `creator`, `modifier` and `owner` need a signed-in caller: they would tell an anonymous caller who changed which content, so `query` refuses them for anonymous calls (see <<permissions>>).
+Access tokens:: Every tool also declares `scopes: [read:content]`: the tools only read content and projects. Calling a tool needs a token with `read:content` or a scope that includes it, `content`, `read:full` or `full`; a token without it gets `403` with an `insufficient_scope` challenge naming `read:content`. The scope only lets a token in; what the tools return still depends on the user's permissions. XP checks the scope, not Guillotine (see <<limitations>>).
+
+What a caller can read:: Every call runs with the caller's own XP permissions; the tools never elevate them. Reading the `draft` branch needs a role in the project; `master` holds published content.
 
 [#permissions]
 === Permissions
 
-XP's content permissions, the ACL of each item, decide what every tool returns on both branches. Guillotine adds two rules of its own for anonymous callers: it refuses them where `mcp.allowAnonymous=false` is set, and it refuses their filters, sorts and aggregations on `creator`, `modifier` and `owner`.
+XP's content permissions, the ACL of each item, decide what every tool returns on both branches.
 
 [cols="2,3,3,2",options="header"]
 |===
 |Caller |`draft` |`master` |`references` group
 
-|Anonymous
-|Refused, with a hint to pass `branch: master`
-|Published items that everyone may read
-|`master` only
-
-|Anonymous, `mcp.allowAnonymous=false`
-|Refused
-|Refused
-|Refused
-
-|Signed in, no role in the project
+|No role in the project
 |Refused, with a hint to pass `branch: master` or ask for a role. `list-projects` lists no project, because it counts items on `draft`; pass `project` and `branch: master`.
 |Published items that everyone or the user may read
 |`master` only
 
-|Signed in, a role in the project
+|A role in the project
 |Items the user may read
 |Published items the user may read
 |Both branches
@@ -90,7 +82,7 @@ For every caller and every tool:
 * An unreadable item looks exactly like a missing one: `get` or `getChildren` in `query` answer as they do for an id or path that does not exist.
 * A reference from a readable item to an unreadable one shows only the target id, which the readable item holds anyway: an entry in `missing` of `find-broken-references`, the same as for a deleted target.
 * `find-unreferenced` sees only references held by readable items, so an item that only unreadable content uses is listed; its `note` says so.
-* `creator`, `modifier` and `owner` as `query` fields resolve only for Content Studio users and administrators (see <<query>>). Filters, sorts and aggregations on those index fields, on their subfields such as `modifier._orderby`, and through wildcards that match them, work for every signed-in caller and count readable items only. An anonymous caller gets an error instead: in `query` for any `field`, `fields` or `propertyName` input and any `sort` string that names one of them, also through variables. Data fields with the same name, such as `data.owner`, are not affected. The GraphQL API over HTTP does not have this rule.
+* `creator`, `modifier` and `owner` as `query` fields resolve only for Content Studio users and administrators (see <<query>>). Filters, sorts and aggregations on those index fields work for every caller and count readable items only.
 
 One exception comes from XP: it builds page and media URLs with an administrator role. In a `query` document, `processedHtml` of a rich text field and `pageUrl` of its `links` therefore show the path of an unreadable link target and the file name of an unreadable image that a readable item embeds. Guillotine's GraphQL API over HTTP does the same.
 
@@ -114,50 +106,39 @@ http://localhost:8080/api/system:mcp
 [#sign-in]
 === Signing in
 
-XP's MCP endpoint does not offer an MCP sign-in (OAuth) yet. Until it does, a client signs in by sending an XP session cookie with every request. Get one from the standard ID provider of the `system` ID provider:
+Every request to the endpoint needs an XP access token issued for it; a request without one, or with a session cookie only, gets `401`. An MCP client gets the token with OAuth:
 
-[source,shell]
-----
-curl -i http://localhost:8080/_/idprovider/system \
-  -H 'Content-Type: application/json' \
-  --data '{"action":"login","user":"alice","password":"..."}'
-----
+. Its first request has no token. XP answers `401` with a `WWW-Authenticate: Bearer` challenge that points to the endpoint's protected resource metadata, which names XP's authorization server and the scopes it offers, `read:content` among them.
+. The client sends the user to that server. The user signs in to XP and approves the client on the consent page.
+. The client sends the token as `Authorization: Bearer` with every request. The token is issued for this endpoint only, and every call runs as the user who signed in.
 
-The response says `"authenticated":true` and sets a cookie such as `JSESSIONID=1gsqizxckew1211yv4aaxdkxti9`. Every MCP request that sends it as a `Cookie` header runs as that user. The session ends when it expires or when you sign out:
-
-[source,shell]
-----
-curl http://localhost:8080/_/idprovider/system/logout -H 'Cookie: JSESSIONID=...'
-----
-
-Treat the cookie like a password: anyone who has it acts as you until the session ends.
+The sign-in and consent pages come from the ID provider, such as the standard ID provider app. Treat a token like a password: anyone who has it acts as you until it expires.
 
 [#claude-code]
 === Claude Code
 
-Register the endpoint as an HTTP MCP server with the session cookie as a header:
+Register the endpoint as an HTTP MCP server:
 
 [source,shell]
 ----
-claude mcp add --transport http xp http://localhost:8080/api/system:mcp \
-  --header "Cookie: JSESSIONID=1gsqizxckew1211yv4aaxdkxti9"
+claude mcp add --transport http xp http://localhost:8080/api/system:mcp
 ----
 
-`xp` is the name the client gives the server; any name works. Add `--scope user` to make the server available in all your projects. When the session ends, the calls are anonymous again: the tools read published content only and `list-projects` reports `anonymous: true`, or, with `mcp.allowAnonymous=false`, refuse them. Sign in again, then remove the server with `claude mcp remove xp` and add it with the new cookie.
+`xp` is the name the client gives the server; any name works. Add `--scope user` to make the server available in all your projects. Then run `/mcp` in Claude Code, select `xp` and authenticate: the browser opens XP's sign-in and consent page. When XP no longer accepts the token, authenticate again from `/mcp`.
 
-Without `--header`, Claude Code calls as an anonymous user and reads published content, unless `mcp.allowAnonymous=false` is set.
-
-To check the endpoint without a client, list its tools with cURL (add `-H 'Cookie: ...'` to call as a signed-in user):
+To check the endpoint without a client, send a request without a token and read the challenge:
 
 [source,shell]
 ----
-curl http://localhost:8080/api/system:mcp \
+curl -i http://localhost:8080/api/system:mcp \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -H 'MCP-Protocol-Version: 2026-07-28' \
   -H 'Mcp-Method: tools/list' \
   --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"curl","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
 ----
+
+The answer is `401` with the challenge. With a token, add `-H "Authorization: Bearer $TOKEN"` and the same request lists the tools.
 
 [#results]
 == Results
@@ -174,7 +155,7 @@ The examples below show only `structuredContent`. They use a test project, `mcp-
 Every tool except `list-projects` takes two optional arguments:
 
 `project`:: Project name, as returned by `list-projects`. Default: see <<#project-and-branch, Project and branch>>.
-`branch`:: `draft` (latest changes, signed-in users with a role in the project) or `master` (published). Default: `draft` for signed-in callers, `master` for anonymous ones.
+`branch`:: `draft` (latest changes, users with a role in the project) or `master` (published). Default: `draft`.
 
 [#list-projects]
 === list-projects
@@ -183,12 +164,12 @@ Who the caller is, the projects they can read, and the project and branch the ot
 
 Arguments:: None.
 
-Returns:: `caller` (`anonymous`, plus `key` and `displayName` for a signed-in user), `defaultProject`, `defaultBranch` and `projects`, each with `name`, `displayName`, `description`, `language`, `parent` (the project a layer inherits from) and `itemCount` (items the caller can read on `defaultBranch`). The projects are those the caller has a role in, plus the configured default project when the caller can read it. A project the caller cannot query on `defaultBranch`, such as one without a role on `draft`, is left out. A `note` says what to do when the list may not hold the project the user means: without a default project and with several listed, ask the user which one to use unless the question names it; with one listed, pass the name of another project the user means, or ask for it; with none listed, ask the user for the project name. A project readable only through public content is not listed but can be read by name.
+Returns:: `caller` (the user's `key` and `displayName`), `defaultProject`, `defaultBranch` and `projects`, each with `name`, `displayName`, `description`, `language`, `parent` (the project a layer inherits from) and `itemCount` (items the caller can read on `defaultBranch`). The projects are those the caller has a role in, plus the configured default project when the caller can read it. A project the caller cannot query on `defaultBranch`, such as one without a role on `draft`, is left out. A `note` says what to do when the list may not hold the project the user means: without a default project and with several listed, ask the user which one to use unless the question names it; with one listed, pass the name of another project the user means, or ask for it; with none listed, ask the user for the project name. A project readable only through public content is not listed but can be read by name.
 
 [source,json]
 ----
 {
-  "caller": { "anonymous": false, "key": "user:system:mcp-alice", "displayName": "Alice Editor" },
+  "caller": { "key": "user:system:mcp-alice", "displayName": "Alice Editor" },
   "defaultProject": "mcp-test",
   "defaultBranch": "draft",
   "projects": [
@@ -211,7 +192,7 @@ Returns::
 * `sdl`: the GraphQL type as compact SDL, up to 4000 characters and at most a quarter of `mcp.maxResultChars`.
 * `fields`: each data field with `name` (the GraphQL field below `data`; dots separate item-set levels), `path` (the index path for filters, sorts and aggregations), `label`, `help`, `input` (the input type), `repeated`, `required`, and for selectors `targets`, the content types it accepts.
 * `appFields` and `appFieldsNote`: fields that other applications add to the type through <<extending#, schema extensions>>. They run that application's code, which may apply its own access rules and limits.
-* `indexFields`: index fields every item has but the schema does not show, such as `workflow.state` and `_references`. For anonymous callers the entry for `creator`, `modifier` and `owner` adds that filters, sorts and aggregations on them need a signed-in caller.
+* `indexFields`: index fields every item has but the schema does not show, such as `workflow.state` and `_references`.
 * `examples`: three queries for this type, each with `use` and `query`: newest first with paging, a count filtered on one of its fields, and the top values of a field as an aggregation with an explicit order.
 
 When the description does not fit `mcp.maxResultChars` even without `fields`, the call fails and asks to raise the limit; when only some `fields` do not fit, the trailing ones are left out and the result is marked `truncated`.
@@ -228,7 +209,7 @@ Arguments::
 
 Returns:: `data`, as GraphQL returns it, with null fields kept; `errors` (up to 10, each `message` and `path`) when some fields failed; and a `note` when the document has a terms aggregation without `order`, which returns the smallest buckets first. A message says what to change when the cause is in the query, such as an invalid argument, missing content or denied access; any other failure, for example in an extension's resolver, reads `Internal error while resolving this field; see the server log.` When the document selects a field its type does not have, or no subfields of an object field, the error lists that type's fields; on the `Content` interface it also points to the inline fragment (`... on <graphqlType>`) that type-specific fields need. Other common mistakes get the correct form in the hint: a `term` or `range` clause with a plain value where it wants a typed one (`value: {string: "x"}`, `gte: {instant: "..."}`), an `in` clause without its typed list key (`stringValues: ["a", "b"]`), a typed value for `like`, which takes a plain string, `totalCount` or `aggregationsAsJson` on `queryDsl` instead of `queryDslConnection`, a content field such as `_references` selected without subfields, aggregations outside the arguments of `queryDslConnection`, an introspection field inside `guillotine`, and an unknown GraphQL type name, for which the hint points to `describe-type` and names the schema type with the same letters when there is one. A filter on `_path` or `_parentPath` whose value does not start with `/content`, which the index stores in front of every path, gets a `note`.
 
-`creator`, `modifier` and `owner` resolve only for callers with Content Studio access (`cms.cm.app`) or an administrator role, as in the GraphQL API. For other callers each such field fails with `Unauthorized: creator, modifier and owner need Content Studio access or an administrator role.` and the result's `note` says that filters, sorts and aggregations on those index fields still work for signed-in callers: a filter on `modifier` with the caller's key from `list-projects` for the caller's own edits, or an aggregation on `modifier` to count per person. Anonymous callers cannot use those fields at all (see <<permissions>>).
+`creator`, `modifier` and `owner` resolve only for callers with Content Studio access (`cms.cm.app`) or an administrator role, as in the GraphQL API. For other callers each such field fails with `Unauthorized: creator, modifier and owner need Content Studio access or an administrator role.` and the result's `note` says that filters, sorts and aggregations on those index fields still work: a filter on `modifier` with the caller's key from `list-projects` for the caller's own edits, or an aggregation on `modifier` to count per person.
 
 The tool rejects mutations and subscriptions, and documents beyond these limits, before it runs them:
 
@@ -323,11 +304,11 @@ A client chooses tools by itself, but these are the paths the tools are designed
 |How many articles does each author have?
 |`describe-type` without `type` for the type name and again with it for the author field, then `query` with a terms aggregation on that field in `queryDslConnection` and `first: 0`. Buckets carry the authors' ids; a second `query` with `get` or an `in` filter on `_id` gives their names. A co-authored article counts once for each author.
 |Which content did I work on last?
-|`query` with a term filter on `modifier` with `caller.key` from `list-projects`, sorted by `modifiedTime DESC`; on `draft` it includes unpublished changes. This matches the last modifier. Needs a signed-in caller.
+|`query` with a term filter on `modifier` with `caller.key` from `list-projects`, sorted by `modifiedTime DESC`; on `draft` it includes unpublished changes. This matches the last modifier.
 |Which images are not used?
 |`find-unreferenced` with `types: ["media:image"]`.
 |Which content is in progress?
-|`query` with a term filter on `workflow.state` with `IN_PROGRESS` on `draft`. Needs a signed-in caller with a role in the project.
+|`query` with a term filter on `workflow.state` with `IN_PROGRESS` on `draft`. Needs a role in the project.
 |How many items of each content type are there?
 |`describe-type` without `type`. For one type, `query` with a term filter on `type` and `totalCount` of `queryDslConnection`.
 |Which content is invalid?
@@ -347,9 +328,9 @@ Each call reads one project and one branch.
 
 Project:: The `project` argument, when given. Otherwise the project set in <<configuration#mcp, `mcp.defaultProject`>>. Otherwise the caller's only listed project, when there is exactly one. Otherwise the call fails, and the hint says to ask the user which project to use when the question names none. A project must be readable by the caller on the branch, or the call fails with `not found or not readable`.
 +
-XP lists projects only to callers with a role in them, so an anonymous caller has no listed project. Anonymous use therefore needs `mcp.defaultProject`, or a `project` argument in every call; without a default project, `list-projects` tells the model to ask the user for the project name.
+XP lists projects only to callers with a role in them, so a caller without one has no listed project and needs `mcp.defaultProject` or a `project` argument in every call; without a default project, `list-projects` tells the model to ask the user for the project name.
 
-Branch:: The `branch` argument, when given. Otherwise `draft` for a signed-in caller and `master` for an anonymous one. `list-projects` reports it as `defaultBranch`.
+Branch:: The `branch` argument, when given. Otherwise `draft`. `list-projects` reports it as `defaultBranch`.
 
 [#limits]
 == Limits, truncation and paging
@@ -390,12 +371,11 @@ A failed call returns `isError: true` and one text: what was wrong, then what to
 [%header,cols="2,3"]
 |===
 |Message starts with |Meaning
-|`This tool needs a signed-in caller` |The call is anonymous and the administrator has set `mcp.allowAnonymous=false`. Sign in, or ask the administrator to remove that setting.
-|`Access denied: the caller cannot read branch draft` |Anonymous callers and users without a role in the project read `master` only.
+|`This tool needs a signed-in caller` |The call is anonymous. Connect the client with sign-in (see <<#sign-in, Signing in>>).
+|`Access denied: the caller cannot read branch draft` |Users without a role in the project read `master` only.
 |`Project is required` |There is no `mcp.defaultProject` and not exactly one listed project. Pass `project`; when the user named none, the model should ask which one.
 |`Project '…' not found or not readable` |The project does not exist, or the caller cannot read it on that branch.
 |`The default project '…' (mcp.defaultProject) is not readable` |The configured default project does not exist or the caller cannot read it on that branch.
-|`Invalid …: "modifier" holds user keys, and this call is anonymous` |An anonymous caller filtered, sorted or aggregated on `creator`, `modifier` or `owner`. Use other fields, or sign in.
 |`Invalid cursor` |The cursor was changed, points past the end of the results, or would page beyond 10000 items. Repeat the call without `cursor`.
 |`Invalid …` |An argument has the wrong form; the message names the argument and what it accepts, such as a path that does not start with `/`.
 |`Invalid arguments: Validation failed` |XP checked the arguments against the tool's input schema before Guillotine ran, for example an unknown argument or a `count` above the maximum.
@@ -415,14 +395,14 @@ When a query returns data but some fields failed, the result is not an error: th
 [#configuration]
 == Configuration
 
-The tools are configured in `com.enonic.app.guillotine.cfg` with the `mcp.*` options described in <<configuration#mcp, Configuration>>: turning the tools off, the default project, the result size and anonymous access.
+The tools are configured in `com.enonic.app.guillotine.cfg` with the `mcp.*` options described in <<configuration#mcp, Configuration>>: turning the tools off, the default project and the result size.
 
 [#limitations]
 == Known limitations
 
 XP's MCP server is a development preview:
 
-* XP has no MCP sign-in yet (OAuth is planned); a session cookie is the way to call as a user. XP does not enforce a group's `allow` yet, so anonymous clients see all five tools in `tools/list` even where `mcp.allowAnonymous=false` makes Guillotine refuse their calls.
+* XP must know `scopes` on MCP tools. An XP that does not know them refuses the descriptors that declare them, so none of Guillotine's tools appear; an earlier XP build may also ask for `full` for the whole endpoint.
 * XP drops `null` items from arrays in tool results, so a list in `query` data can be shorter than GraphQL returned, and positions can shift.
 
 In Guillotine:
