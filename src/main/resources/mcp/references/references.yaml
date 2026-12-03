@@ -1,10 +1,10 @@
 kind: MCP
 allow:
   - role:system.authenticated
-scopes:
-  - read:content
 tools:
   - name: find-unreferenced
+    scopes:
+      - read:content
     title: Find unreferenced content
     description: >-
       Unused content, such as unused images or media: items of the given types (default: all media) that no content the caller can
@@ -85,6 +85,8 @@ tools:
       idempotentHint: true
       openWorldHint: false
   - name: find-broken-references
+    scopes:
+      - read:content
     title: Find broken references
     description: >-
       Broken links and references: content under a path or of given types that references content which is missing or which the

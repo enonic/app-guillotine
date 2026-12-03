@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""The scope every group declares, read:content, for callers with an XP access token. Needs an XP that reads scopes from MCP
-descriptors and checks them; the tokens come from the device flow as MCP_E2E_USER.
+"""The scope every tool declares, read:content, for callers with an XP access token. Needs an XP that reads scopes on MCP tools
+and checks them per call; the tokens come from the device flow as MCP_E2E_USER.
 - The protected resource metadata of the MCP endpoint offers read:content.
 - A token with read:content, or with a scope that includes it (content, read:full, full), uses every group as its user.
-- A call without a token is challenged with 401 naming read:content, so a client knows which scope to ask for.
-- A token without read:content does not reach the tools: XP either issues no such token for the endpoint or refuses it with 403
-  insufficient_scope naming read:content."""
+- A call without a token is challenged with 401 pointing to that metadata.
+- A token without read:content calls no tool: XP either issues no such token for the endpoint, or lets it list the tools and
+  refuses every call with 403 insufficient_scope naming read:content."""
 import os
 import sys
 
@@ -26,8 +26,9 @@ check("the MCP endpoint's resource metadata offers read:content", "read:content"
 
 status, headers, raw = post_rpc("tools/list", {}, cookie="", token="")
 challenge = headers.get("WWW-Authenticate", "") if headers else ""
-check("a call without a token -> 401 Bearer challenge naming read:content",
-      status == 401 and challenge.startswith("Bearer") and "read:content" in challenge,
+info("challenge without a token: %r" % challenge)
+check("a call without a token -> 401 Bearer challenge with resource_metadata",
+      status == 401 and challenge.startswith("Bearer") and "resource_metadata=" in challenge,
       "HTTP %d, WWW-Authenticate: %r" % (status, challenge))
 
 
@@ -58,6 +59,9 @@ except TokenError as e:
     refused = None
     check("a token with read:repo only is not issued for the MCP endpoint", "invalid_scope" in str(e), e)
 if refused:
+    status, _, raw = post_rpc("tools/list", {}, cookie="", token=refused)
+    check("token with read:repo only: tools/list -> 200 with Guillotine's tools", status == 200 and PREFIX in raw,
+          "HTTP %d, body: %s" % (status, raw[:200]))
     for group, (tool, arguments) in CALLS.items():
         name = PREFIX + group + "__" + tool
         status, headers, raw = post_rpc("tools/call", {"name": name, "arguments": arguments}, name, cookie="", token=refused)

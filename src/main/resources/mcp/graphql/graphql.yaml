@@ -1,10 +1,10 @@
 kind: MCP
 allow:
   - role:system.authenticated
-scopes:
-  - read:content
 tools:
   - name: query
+    scopes:
+      - read:content
     title: Run a GraphQL query
     description: >-
       GraphQL query on content: runs one read-only query against the Guillotine API of a project. Call describe-type first:
