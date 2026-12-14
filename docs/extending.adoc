@@ -319,4 +319,4 @@ Custom field resolvers beneath `guillotine` execute with the project repository 
 
 === Rebuilding the schema
 
-Application start, stop and uninstall events invalidate the cached schema. The next query rebuilds it, discovering extensions and invoking their setup functions again. Restarting Guillotine also clears its schema cache, so setup functions should support repeated invocation.
+Application install, start, stop, update and uninstall events invalidate the cached schema. The next query rebuilds it, discovering extensions and invoking their setup functions again. XP publishes an update event when an application's content types or other schemas are created, changed or deleted at runtime, so such changes reach the schema without a restart. Restarting Guillotine also clears its schema cache, so setup functions should support repeated invocation.
