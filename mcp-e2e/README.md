@@ -12,7 +12,7 @@ Everything the scripts write (XP home, fixture jar, logs) goes to `.tmp/mcp-e2e/
 
 ## Prerequisites
 
-- An XP 8 distribution with the MCP server, built from the XP MCP epic `epic/12627-xp-mcp-server`. In the XP checkout, run `./gradlew build -x check`; the install dir is `modules/runtime/build/install`. Every tool declares `scopes`, so the XP must read scopes on MCP tools, check them for access tokens and offer them for the MCP endpoint (enonic/xp#12716). An XP that does not read them yet refuses the descriptors: deploy a copy of the jar without `scopes` and set `MCP_SCOPE=full`, and `scopes.py` fails where the endpoint offers only `full`.
+- An XP 8 distribution with the MCP server, built from the XP MCP epic `epic/12627-xp-mcp-server`. In the XP checkout, run `./gradlew build -x check`; the install dir is `modules/runtime/build/install`. Every tool declares `scope: read:content`, so the XP must read the single `scope` field on MCP tools, check it for access tokens and offer it for the MCP endpoint (enonic/xp#12716, epic head `13ccebde5e` or later). An XP that reads only the earlier `scopes` list, or no scope at all, refuses the descriptors and lists none of the tools.
 - The standard ID provider app, which serves the sign-in endpoint and, from 8.2, the OAuth consent page that every access token needs. XP development builds do not bundle it. `deploy.sh` takes `app-standardidprovider-<version>.jar` from `~/.enonic/distributions/*/system/40/` (any XP SDK the Enonic CLI downloaded), or from `IDPROVIDER_JAR`.
 - The JDK your XP build needs, plus `python3`, `curl`, `lsof` and `flock`.
 - Guillotine built from this repository: `NODE_OPTIONS=--max-old-space-size=8192 ./gradlew build` produces `build/libs/guillotine.jar`.

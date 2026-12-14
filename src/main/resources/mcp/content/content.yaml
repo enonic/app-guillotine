@@ -3,8 +3,7 @@ allow:
   - role:system.authenticated
 tools:
   - name: list-projects
-    scopes:
-      - read:content
+    scope: read:content
     title: List content projects
     description: >-
       Call this first. Returns who the caller is, the content projects they have a role in plus the configured default project
@@ -69,8 +68,7 @@ tools:
     _meta:
       anthropic/alwaysLoad: true
   - name: describe-type
-    scopes:
-      - read:content
+    scope: read:content
     title: Describe a content type
     description: >-
       Fields of a content type: compact GraphQL SDL; each data field with its index path for filters, sorts and aggregations, label,
