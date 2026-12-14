@@ -47,7 +47,7 @@ All tools are annotated as read-only, non-destructive, idempotent and closed-wor
 
 Who may call:: Signed-in users only. XP's MCP endpoint takes only requests with an XP access token issued for it (see <<#sign-in, Signing in>>), each group's descriptor declares `allow: role:system.authenticated`, and Guillotine refuses an anonymous call with an error that says so.
 
-Access tokens:: Every tool also declares `scopes: [read:content]`: the tools only read content and projects. Calling a tool needs a token with `read:content` or a scope that includes it, `content`, `read:full` or `full`; a token without it gets `403` with an `insufficient_scope` challenge naming `read:content`. The scope only lets a token in; what the tools return still depends on the user's permissions. XP checks the scope, not Guillotine (see <<limitations>>).
+Access tokens:: Every tool also declares `scope: read:content`: the tools only read content and projects. Calling a tool needs a token with `read:content` or a scope that includes it, `content`, `read:full` or `full`; a token without it gets `403` with an `insufficient_scope` challenge naming `read:content`. The scope only lets a token in; what the tools return still depends on the user's permissions. XP checks the scope, not Guillotine (see <<limitations>>).
 
 What a caller can read:: Every call runs with the caller's own XP permissions; the tools never elevate them. Reading the `draft` branch needs a role in the project; `master` holds published content.
 
@@ -402,7 +402,7 @@ The tools are configured in `com.enonic.app.guillotine.cfg` with the `mcp.*` opt
 
 XP's MCP server is a development preview:
 
-* XP must know `scopes` on MCP tools. An XP that does not know them refuses the descriptors that declare them, so none of Guillotine's tools appear; an earlier XP build may also ask for `full` for the whole endpoint.
+* XP must know the single `scope` field on MCP tools. An XP that does not know it refuses the descriptors, so none of Guillotine's tools appear; an XP that knows only the earlier `scopes` list refuses them too.
 * XP drops `null` items from arrays in tool results, so a list in `query` data can be shorter than GraphQL returned, and positions can shift.
 
 In Guillotine:

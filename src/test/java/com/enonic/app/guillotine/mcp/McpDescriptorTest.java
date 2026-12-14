@@ -62,7 +62,7 @@ public class McpDescriptorTest
             assertEquals( Set.of( "kind", "allow", "tools" ), descriptor.keySet() );
             for ( final Map<String, Object> tool : ToolDescriptor.tools( group ) )
             {
-                assertEquals( List.of( "read:content" ), tool.get( "scopes" ), (String) tool.get( "name" ) );
+                assertEquals( "read:content", tool.get( "scope" ), (String) tool.get( "name" ) );
             }
         }
     }
