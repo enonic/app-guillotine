@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""The scope every tool declares, read:content, for callers with an XP access token. Needs an XP that reads scopes on MCP tools
+"""The scope every tool declares, cms.read, for callers with an XP access token. Needs an XP that reads scopes on MCP tools
 and checks them per call; the tokens come from the device flow as MCP_E2E_USER.
-- The protected resource metadata of the MCP endpoint offers read:content.
-- A token with read:content, or with a scope that includes it (content, read:full, full), uses every group as its user.
+- The protected resource metadata of the MCP endpoint offers cms.read.
+- A token with cms.read, or with a scope that includes it (cms, xp.read, global), uses every group as its user.
 - A call without a token is challenged with 401 pointing to that metadata.
-- A token without read:content calls no tool: XP either issues no such token for the endpoint, or lets it list the tools and
-  refuses every call with 403 insufficient_scope naming read:content."""
+- A token without cms.read calls no tool: XP either issues no such token for the endpoint, or lets it list the tools and
+  refuses every call with 403 insufficient_scope naming cms.read."""
 import os
 import sys
 
@@ -22,7 +22,7 @@ CALLS = {
 
 offered = protected_resource().get("scopes_supported", [])
 info("scopes_supported of the MCP endpoint: %s" % offered)
-check("the MCP endpoint's resource metadata offers read:content", "read:content" in offered, offered)
+check("the MCP endpoint's resource metadata offers cms.read", "cms.read" in offered, offered)
 
 status, headers, raw = post_rpc("tools/list", {}, cookie="", token="")
 challenge = headers.get("WWW-Authenticate", "") if headers else ""
@@ -43,7 +43,7 @@ def token(scope, resource=None):
     return answer["access_token"]
 
 
-for scope in ("read:content", "content", "read:full", "full"):
+for scope in ("cms.read", "cms", "xp.read", "global"):
     bearer = token(scope)
     if not bearer:
         continue
@@ -54,20 +54,20 @@ for scope in ("read:content", "content", "read:full", "full"):
     check("token with %s: list-projects names %s" % (scope, USER), caller.get("key") == "user:system:" + USER, caller)
 
 try:
-    refused = access_token(USER, "read:repo")["access_token"]
+    refused = access_token(USER, "app.read")["access_token"]
 except TokenError as e:
     refused = None
-    check("a token with read:repo only is not issued for the MCP endpoint", "invalid_scope" in str(e), e)
+    check("a token with app.read only is not issued for the MCP endpoint", "invalid_scope" in str(e), e)
 if refused:
     status, _, raw = post_rpc("tools/list", {}, cookie="", token=refused)
-    check("token with read:repo only: tools/list -> 200 with Guillotine's tools", status == 200 and PREFIX in raw,
+    check("token with app.read only: tools/list -> 200 with Guillotine's tools", status == 200 and PREFIX in raw,
           "HTTP %d, body: %s" % (status, raw[:200]))
     for group, (tool, arguments) in CALLS.items():
         name = PREFIX + group + "__" + tool
         status, headers, raw = post_rpc("tools/call", {"name": name, "arguments": arguments}, name, cookie="", token=refused)
         challenge = headers.get("WWW-Authenticate", "") if headers else ""
-        check("token with read:repo only: %s -> 403 insufficient_scope naming read:content" % tool,
-              status == 403 and 'error="insufficient_scope"' in challenge and "read:content" in challenge,
+        check("token with app.read only: %s -> 403 insufficient_scope naming cms.read" % tool,
+              status == 403 and 'error="insufficient_scope"' in challenge and "cms.read" in challenge,
               "HTTP %d, WWW-Authenticate: %r, body: %s" % (status, challenge, raw[:200]))
 info("not covered: a token without scopes; a self-registered client must ask for one where the resource offers scopes")
 check("all groups covered", sorted(CALLS) == sorted(GROUPS), sorted(CALLS))

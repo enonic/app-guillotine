@@ -3,7 +3,7 @@ allow:
   - role:system.authenticated
 tools:
   - name: query
-    scope: read:content
+    scope: cms.read
     title: Run a GraphQL query
     description: >-
       GraphQL query on content: runs one read-only query against the Guillotine API of a project. Call describe-type first:
