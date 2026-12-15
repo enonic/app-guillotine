@@ -514,7 +514,7 @@ fetch('http://localhost:8080/site/moviedb/master', {
 </div>
 <div id="footer">
 <div id="footer-text">
-Last updated 2026-11-24 12:11:20 UTC
+Last updated 2026-12-15 07:57:50 UTC
 </div>
 </div>
 </body>
