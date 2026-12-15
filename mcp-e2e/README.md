@@ -12,7 +12,7 @@ Everything the scripts write (XP home, fixture jar, logs) goes to `.tmp/mcp-e2e/
 
 ## Prerequisites
 
-- An XP 8 distribution with the MCP server, built from the XP MCP epic `epic/12627-xp-mcp-server`. In the XP checkout, run `./gradlew build -x check`; the install dir is `modules/runtime/build/install`. Every tool declares `scope: read:content`, so the XP must read the single `scope` field on MCP tools, check it for access tokens and offer it for the MCP endpoint (enonic/xp#12716, epic head `13ccebde5e` or later). An XP that reads only the earlier `scopes` list, or no scope at all, refuses the descriptors and lists none of the tools.
+- An XP 8 distribution with the MCP server, built from the XP MCP epic `epic/12627-xp-mcp-server`. In the XP checkout, run `./gradlew build -x check`; the install dir is `modules/runtime/build/install`. Every tool declares `scope: cms.read`, so the XP must read the single `scope` field on MCP tools, check it for access tokens and offer it for the MCP endpoint (enonic/xp#12716, epic head `13ccebde5e` or later). An XP that reads only the earlier `scopes` list, or no scope at all, refuses the descriptors and lists none of the tools. The XP must also name its scopes `cms.read`, `cms`, `xp.read` and `global` (enonic/xp#12763); an earlier one knows `read:content` and offers no `cms.read`.
 - The standard ID provider app, which serves the sign-in endpoint and, from 8.2, the OAuth consent page that every access token needs. XP development builds do not bundle it. `deploy.sh` takes `app-standardidprovider-<version>.jar` from `~/.enonic/distributions/*/system/40/` (any XP SDK the Enonic CLI downloaded), or from `IDPROVIDER_JAR`.
 - The JDK your XP build needs, plus `python3`, `curl`, `lsof` and `flock`.
 - Guillotine built from this repository: `NODE_OPTIONS=--max-old-space-size=8192 ./gradlew build` produces `build/libs/guillotine.jar`.
@@ -31,7 +31,7 @@ All settings are environment variables with defaults in `scripts/xp-env.sh`. The
 | `IDPROVIDER_JAR` | newest `~/.enonic/distributions/*/system/40/app-standardidprovider-*.jar` | standard ID provider jar |
 | `FIXTURE_BUILD_DIR` | `.tmp/mcp-e2e/build` | where `build-fixtures.sh` writes the dataset app jar |
 | `MCP_E2E_USER`, `MCP_E2E_PASSWORD` | `mcp-alice` and her password from `dataset.json` | the caller of the suites that do not pick their own |
-| `MCP_SCOPE` | `read:content` | the scope the suites' access tokens ask for; `full` for an XP whose MCP endpoint takes only that |
+| `MCP_SCOPE` | `cms.read` | the scope the suites' access tokens ask for; `global` for an XP whose MCP endpoint takes only that |
 | `XP_SU_PASSWORD` | `mcp-e2e-local` | su password written into a new XP home; for local use only |
 
 `xp-start.sh` and `deploy.sh` write `$XP_HOME/config/com.enonic.app.guillotine.cfg` when it is missing:
@@ -58,7 +58,7 @@ mcp-e2e/scripts/xp-stop.sh            # stops only the XP that xp-start.sh start
 - `answers.py`: the six questions (articles per author, my recent content, unused images, content in progress, items per type, broken links on landing pages), asked through the tools as `docs/mcp.adoc` describes and compared with `expected.json`, on `draft` and `master`.
 - `access.py`: a token uses every tool as its user, on `draft` by default; a call without a token, or with a session cookie only, gets 401 with a Bearer challenge.
 - `permissions.py`: the permission matrix. It gets an access token for each dataset user and for `su` itself and calls all five tools on `draft` and `master` as `mcp-dave` (no project role), `mcp-erin` (viewer), `mcp-alice` (editor), `mcp-frank` (editor who cannot read `/restricted`), `mcp-carol` (editor who can read `/team` and `/restricted`) and `su`. Counts, paths, full text, buckets and references cover only what the caller can read, and a hidden item answers exactly like one that does not exist.
-- `scopes.py`, with access tokens from the device flow as `MCP_E2E_USER`: the MCP endpoint's resource metadata offers `read:content`; a token with `read:content`, `content`, `read:full` or `full` uses every group as its user; a call without a token gets a 401 Bearer challenge with `resource_metadata`; a token without `read:content` is not issued for the endpoint, or lists the tools and gets 403 `insufficient_scope` naming `read:content` on every call.
+- `scopes.py`, with access tokens from the device flow as `MCP_E2E_USER`: the MCP endpoint's resource metadata offers `cms.read`; a token with `cms.read`, `cms`, `xp.read` or `global` uses every group as its user; a call without a token gets a 401 Bearer challenge with `resource_metadata`; a token without `cms.read` is not issued for the endpoint, or lists the tools and gets 403 `insufficient_scope` naming `cms.read` on every call.
 - `elevation.py`: the code paths that elevate over HTTP and the extension fields. Each document goes to the `query` tool with an access token of the caller and to Guillotine's HTTP endpoint with a session of the same caller. The query tool never shows more than HTTP; for `mcp-frank` it shows no default page template he cannot read and treats an unreadable `scopeKey` as missing, while HTTP still elevates (printed, not checked). URLs that XP builds with an administrator role must equal the HTTP answer; what they show is printed. The dataset app's extension resolvers see the caller and answer as over HTTP, and `describe-type` lists them under `appFields`.
 - `budget.py`, with `mcp.maxResultChars=2000`: a cut `query` result with its hint, and a `describe-type` that cannot fit. The `nextCursor` after a cut is covered by `FindBrokenReferencesToolTest`.
 - `redeploy`: removes `guillotine.jar` and puts it back without restarting XP; the tools and the HTTP GraphQL API go and come back.
@@ -80,7 +80,7 @@ The suites can also run on their own against any running XP with the dataset, fo
 ### Calling with a token by hand
 
 ```sh
-token=$(mcp-e2e/scripts/token.sh read:content)  # or: token.sh <scope> <user> <password>
+token=$(mcp-e2e/scripts/token.sh cms.read)  # or: token.sh <scope> <user> <password>
 env -u MCP_URL MCP_TOKEN="$token" XP_URL="${MCP_E2E_XP_URL:-http://localhost:8080}" python3 -B mcp-e2e/checks/tools.py
 ```
 

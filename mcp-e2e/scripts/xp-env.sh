@@ -31,8 +31,8 @@ export IDPROVIDER_JAR
 # The suites call as this dataset user, an editor on mcp-test. The password is the local-only value from dataset.json.
 export MCP_E2E_USER="${MCP_E2E_USER:-mcp-alice}"
 export MCP_E2E_PASSWORD="${MCP_E2E_PASSWORD:-alice-local-only!}"
-# The scope the suites' access tokens ask for. An XP whose MCP endpoint still takes only full needs MCP_SCOPE=full.
-export MCP_SCOPE="${MCP_SCOPE:-read:content}"
+# The scope the suites' access tokens ask for. An XP whose MCP endpoint still takes only global needs MCP_SCOPE=global.
+export MCP_SCOPE="${MCP_SCOPE:-cms.read}"
 export GUILLOTINE_CFG="$XP_HOME/config/com.enonic.app.guillotine.cfg"
 # The Guillotine config the suites expect: the dataset project as default.
 BASE_CFG='mcp.defaultProject=mcp-test'
