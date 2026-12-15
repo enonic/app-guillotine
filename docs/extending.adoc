@@ -319,4 +319,20 @@ Custom field resolvers beneath `guillotine` execute with the project repository 
 
 === Rebuilding the schema
 
-Application start, stop and uninstall events invalidate the cached schema. The next query rebuilds it, discovering extensions and invoking their setup functions again. Restarting Guillotine also clears its schema cache, so setup functions should support repeated invocation.
+Application start, stop and uninstall events mark the cached schema as stale. So do changes to an application's definition made through the schema API: its descriptor, content types, mixins, form fragments and site configuration, part, layout and page descriptors, and macros.
+
+The schema is not rebuilt per change. Any number of changes arriving before the next query are coalesced into a single rebuild, performed by the first query that follows. That rebuild discovers extensions and invokes their setup functions again. Queries that arrive while a rebuild is in progress wait for it rather than starting another one. Restarting Guillotine also clears its schema cache, so setup functions should support repeated invocation.
+
+Each time the schema is marked stale, Guillotine publishes the distributed event `custom.com.enonic.app.guillotine-schemaChanged` from the cluster node where the change was made. Other applications can subscribe to it:
+
+[source,javascript]
+----
+const eventLib = require('/lib/xp/event');
+
+eventLib.listener({
+    type: 'custom.com.enonic.app.guillotine-schemaChanged',
+    callback: function () {
+        // the next query to Guillotine will use a rebuilt schema
+    }
+});
+----
