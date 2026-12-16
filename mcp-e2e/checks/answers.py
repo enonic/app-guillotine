@@ -8,14 +8,14 @@ sys.dont_write_bytecode = True  # keep __pycache__ out of the source tree
 from xpmcp import call, check, check_sizes, finish, leaf, load_expected, ok, sc, show  # noqa: E402
 
 expected = load_expected()
-CALLER_KEY = sc(call("content", "list-projects", {})).get("caller", {}).get("key", "")
+CALLER_KEY = sc(call("list-projects", {})).get("caller", {}).get("key", "")
 USER = CALLER_KEY.rsplit(":", 1)[-1]
 BRANCHES = ["draft", "master"]
 ARTICLE = "com.example.mcpdataset:article"
 
 
 def query(document, branch, **variables):
-    return call("graphql", "query", {"query": document, "variables": variables, "branch": branch})
+    return call("query", {"query": document, "variables": variables, "branch": branch})
 
 
 def guillotine(r):
@@ -50,7 +50,7 @@ for branch in BRANCHES:
           ok(r) and got == expected["recentlyModifiedByUser"].get(USER, {}).get(branch), show(r))
 
     # Q3 unused images
-    r = call("references", "find-unreferenced", {"types": ["media:image"], "branch": branch})
+    r = call("find-unreferenced", {"types": ["media:image"], "branch": branch})
     got = [i["_path"] for i in sc(r).get("items", [])]
     check("Q3 %s unused images == expected.unusedImages.%s" % (branch, branch),
           ok(r) and got == expected["unusedImages"][branch] and sc(r).get("total") == len(got) and
@@ -64,7 +64,7 @@ for branch in BRANCHES:
           ok(r) and got == expected["inWork"][branch], show(r))
 
     # Q5 items per content type
-    r = call("content", "describe-type", {"branch": branch})
+    r = call("describe-type", {"branch": branch})
     got = {t["name"]: t["count"] for t in sc(r).get("types", [])}
     check("Q5 %s describe-type counts == expected.countPerType.%s, total %d" % (branch, branch, expected["totalItems"][branch]),
           ok(r) and got == expected["countPerType"][branch] and sc(r).get("total") == expected["totalItems"][branch], show(r))
@@ -76,7 +76,7 @@ for branch in BRANCHES:
           show(r))
 
     # Q6 broken links on landing pages
-    r = call("references", "find-broken-references", {"types": ["landing"], "branch": branch})
+    r = call("find-broken-references", {"types": ["landing"], "branch": branch})
     items = {i["_path"]: i for i in sc(r).get("items", [])}
     landings = sorted({b["landing"] for b in expected["brokenLinks"]})
     dead = [b["targetId"] for b in expected["brokenLinks"] if b.get("targetId")]

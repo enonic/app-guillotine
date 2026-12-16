@@ -11,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.enonic.app.guillotine.GuillotineConfigService;
-import com.enonic.app.guillotine.mcp.McpGroup;
 import com.enonic.app.guillotine.mcp.ToolDescriptor;
 import com.enonic.app.guillotine.mcp.shape.McpJson;
 import com.enonic.app.guillotine.mcp.shape.ProjectBranchResolver;
@@ -216,7 +215,7 @@ public class ListProjectsToolTest
 
         assertEquals( "draft", signedIn.get( "defaultBranch" ) );
         assertEquals( Map.of( "key", "user:system:alice", "displayName", "Alice" ), signedIn.get( "caller" ) );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "list-projects", signedIn ) );
+        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "list-projects", signedIn ) );
     }
 
     @Test
@@ -239,7 +238,7 @@ public class ListProjectsToolTest
         assertEquals( String.format( "project-%03d", kept.size() - 1 ), kept.get( kept.size() - 1 ).get( "name" ) );
         assertEquals( "Result truncated to fit 20000 characters: dropped " + ( 200 - kept.size() ) + " trailing item(s) of " +
                           "'projects'. Pass a project name directly to the tools that need it.", structured.get( "hint" ) );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "list-projects", structured ) );
+        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "list-projects", structured ) );
     }
 
     @Test
@@ -263,7 +262,7 @@ public class ListProjectsToolTest
         final Map<?, ?> caller = (Map<?, ?>) structured.get( "caller" );
         assertEquals( "user:system:alice", caller.get( "key" ) );
         assertEquals( McpJson.PREVIEW_CHARS - 2, ( (String) caller.get( "displayName" ) ).length() );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "list-projects", structured ) );
+        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "list-projects", structured ) );
     }
 
     @Test
@@ -290,7 +289,7 @@ public class ListProjectsToolTest
     @Test
     public void testOutputSchemaRejectsWhatTheToolNeverReturns()
     {
-        final List<String> errors = ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "list-projects",
+        final List<String> errors = ToolDescriptor.outputSchemaErrors( "list-projects",
                                                                        Map.of( "projects", List.of( Map.of( "name", "x" ) ), "extra",
                                                                                1 ) );
 

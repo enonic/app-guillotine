@@ -9,7 +9,6 @@ import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
-import com.enonic.app.guillotine.mcp.McpGroup;
 import com.enonic.app.guillotine.mcp.ToolDescriptor;
 import com.enonic.app.guillotine.mcp.shape.McpJson;
 import com.enonic.app.guillotine.mcp.shape.ToolError;
@@ -105,7 +104,7 @@ public class TypesInUseTest
                                                "com_example_mcpdataset_BlogPost", "count", 2 ) ), "note", DescribeTypeTool.TYPES_NOTE ),
                       structured );
         assertEquals( "com.enonic.cms.myproject@draft", queriedIn.get() );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "describe-type", structured ) );
+        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "describe-type", structured ) );
     }
 
     @Test
@@ -135,6 +134,6 @@ public class TypesInUseTest
         assertEquals( true, structured.get( "truncated" ) );
         assertEquals( "Only the 1000 most used content types are listed. " + DescribeTypeTool.TYPES_NOTE, structured.get( "note" ) );
         assertEquals( "com.example.app:type-0", ( (Map<?, ?>) ( (List<?>) structured.get( "types" ) ).get( 0 ) ).get( "name" ) );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "describe-type", structured ) );
+        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "describe-type", structured ) );
     }
 }

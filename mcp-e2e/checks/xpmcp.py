@@ -18,11 +18,7 @@ USER = os.environ.get("MCP_E2E_USER", "mcp-alice")
 SCOPE = os.environ.get("MCP_SCOPE", "cms.read")
 CALLER = os.environ.get("MCP_CALLER") or USER
 PREFIX = "com.enonic.app.guillotine__"
-GROUPS = {
-    "content": ["list-projects", "describe-type"],
-    "graphql": ["query"],
-    "references": ["find-unreferenced", "find-broken-references"],
-}
+TOOLS = {"list-projects", "describe-type", "query", "find-unreferenced", "find-broken-references"}
 MAX_RESULT_CHARS = int(os.environ.get("MCP_MAX_RESULT_CHARS", "20000"))
 JAVA_NAME = re.compile(r"\b[a-z]+(\.[a-z0-9_]+)+\.[A-Z]\w+|Exception\b|\bat [a-z]+\.")
 
@@ -134,10 +130,10 @@ def tools_list(cookie=None, token=None):
     return {t["name"]: t for t in rpc("tools/list", {}, cookie=cookie, token=token)[1]["result"]["tools"]}
 
 
-def call(group, tool, arguments, cookie=None, token=None):
+def call(tool, arguments, cookie=None, token=None):
     """Calls a Guillotine tool and returns its result object; a JSON-RPC error comes back as {"rpcError": ...}. Records the size of
     structuredContent (or of the error result) for the size check."""
-    name = PREFIX + group + "__" + tool
+    name = PREFIX + tool
     raw, response = rpc("tools/call", {"name": name, "arguments": arguments}, name, cookie, token)
     if not response or "result" not in response:
         return {"rpcError": (response or {}).get("error", raw[:300])}
@@ -173,14 +169,14 @@ def readable_error(result, *words):
             and all(w in text for w in words))
 
 
-def walk(group, tool, arguments, list_key, max_pages=50):
+def walk(tool, arguments, list_key, max_pages=50):
     """Follows nextCursor to the end; returns (items, pages, structured results, error text)."""
     items, cursor, pages, results = [], None, 0, []
     while pages < max_pages:
         args = dict(arguments)
         if cursor:
             args["cursor"] = cursor
-        r = call(group, tool, args)
+        r = call(tool, args)
         if not ok(r):
             return items, pages, results, show(r)
         s = r["structuredContent"]

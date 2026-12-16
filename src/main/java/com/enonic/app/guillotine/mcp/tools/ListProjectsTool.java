@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 
 import com.enonic.app.guillotine.GuillotineConfigService;
-import com.enonic.app.guillotine.mcp.McpGroup;
 import com.enonic.app.guillotine.mcp.McpTool;
 import com.enonic.app.guillotine.mcp.shape.McpJson;
 import com.enonic.app.guillotine.mcp.shape.ProjectBranch;
@@ -47,12 +46,6 @@ public final class ListProjectsTool
         this.contentService = contentService;
         this.configService = configService;
         this.resolver = resolver;
-    }
-
-    @Override
-    public McpGroup group()
-    {
-        return McpGroup.CONTENT;
     }
 
     @Override

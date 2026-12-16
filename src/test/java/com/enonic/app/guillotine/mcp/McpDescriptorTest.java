@@ -1,5 +1,7 @@
 package com.enonic.app.guillotine.mcp;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -12,14 +14,10 @@ import com.enonic.app.guillotine.graphql.SchemaProvider;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
-/**
- * The descriptors under {@code mcp/<group>/} as XP loads them: one per group that has tools, declaring exactly the registered tools.
- */
 public class McpDescriptorTest
 {
     private static final Map<String, Object> ANNOTATIONS =
@@ -27,43 +25,41 @@ public class McpDescriptorTest
 
     private static final Set<String> ALWAYS_LOADED = Set.of( "list-projects", "query" );
 
-    private final Map<McpGroup, List<String>> registered =
+    private final List<String> names =
         new McpTools( mock( ServiceFacade.class ), mock( SchemaProvider.class ), mock( GuillotineConfigService.class ) ).names();
 
+
     @Test
-    public void testEachGroupWithToolsHasADescriptorAndControllerDeclaringExactlyThem()
+    public void testEachRegisteredToolHasExactlyOneDescriptorAndController()
+        throws Exception
     {
-        for ( final McpGroup group : McpGroup.values() )
+        final Path root = Path.of( getClass().getResource( "/mcp/tool" ).toURI() ).getParent();
+        final List<String> expected = names.stream()
+            .flatMap( name -> List.of( "tool/" + name + "/" + name + ".yaml", "tool/" + name + "/" + name + ".js" ).stream() )
+            .sorted().toList();
+        try (var files = Files.walk( root ))
         {
-            final List<String> tools = registered.getOrDefault( group, List.of() );
-            final String controller = "/mcp/" + group.groupName() + "/" + group.groupName() + ".js";
-            if ( tools.isEmpty() )
-            {
-                assertFalse( ToolDescriptor.exists( group ), group.groupName() );
-                assertNull( getClass().getResource( controller ), controller );
-                continue;
-            }
-            assertNotNull( getClass().getResource( controller ), controller );
-            assertEquals( tools, ToolDescriptor.tools( group ).stream().map( tool -> tool.get( "name" ) ).toList(), group.groupName() );
+            final List<String> actual = files.filter( Files::isRegularFile )
+                .map( root::relativize )
+                .map( path -> path.toString().replace( '\\', '/' ) )
+                .filter( path -> !path.equals( "probe/stringify.js" ) )
+                .sorted().toList();
+            assertEquals( expected, actual );
         }
-        assertEquals( List.of( "list-projects", "describe-type" ), registered.get( McpGroup.CONTENT ) );
-        assertEquals( List.of( "query" ), registered.get( McpGroup.GRAPHQL ) );
-        assertEquals( List.of( "find-unreferenced", "find-broken-references" ), registered.get( McpGroup.REFERENCES ) );
+
     }
 
     @Test
     public void testEveryDescriptorAllowsSignedInCallersAndEveryToolTakesReadContent()
     {
-        for ( final McpGroup group : describedGroups() )
+        for ( final String name : names )
         {
-            final Map<String, Object> descriptor = ToolDescriptor.descriptor( group );
-            assertEquals( "MCP", descriptor.get( "kind" ) );
-            assertEquals( List.of( "role:system.authenticated" ), descriptor.get( "allow" ), group.groupName() );
-            assertEquals( Set.of( "kind", "allow", "tools" ), descriptor.keySet() );
-            for ( final Map<String, Object> tool : ToolDescriptor.tools( group ) )
-            {
-                assertEquals( "cms.read", tool.get( "scope" ), (String) tool.get( "name" ) );
-            }
+            final Map<String, Object> descriptor = ToolDescriptor.descriptor( name );
+            assertEquals( "MCPTool", descriptor.get( "kind" ), name );
+            assertFalse( descriptor.containsKey( "name" ), name );
+            assertFalse( descriptor.containsKey( "tools" ), name );
+            assertEquals( List.of( "role:system.authenticated" ), descriptor.get( "allow" ), name );
+            assertEquals( "cms.read", descriptor.get( "scope" ), name );
         }
     }
 
@@ -71,25 +67,22 @@ public class McpDescriptorTest
     @SuppressWarnings("unchecked")
     public void testEveryToolIsAReadOnlyToolWithValidClosedSchemas()
     {
-        for ( final McpGroup group : describedGroups() )
+        for ( final String name : names )
         {
-            for ( final Map<String, Object> tool : ToolDescriptor.tools( group ) )
-            {
-                final String name = (String) tool.get( "name" );
-                assertTrue( name.matches( "[a-z]+(-[a-z]+)*" ), name );
-                assertTrue( ( "com.enonic.app.guillotine__" + group.groupName() + "__" + name ).length() <= 128, name );
-                assertTrue( tool.get( "title" ) instanceof String title && !title.isBlank(), name );
-                assertTrue( tool.get( "description" ) instanceof String description && !description.isBlank(), name );
-                assertEquals( ANNOTATIONS, tool.get( "annotations" ), name );
+            final Map<String, Object> tool = ToolDescriptor.descriptor( name );
+            assertTrue( name.matches( "[a-z]+(-[a-z]+)*" ), name );
+            assertTrue( ( "com.enonic.app.guillotine__" + name ).length() <= 128, name );
+            assertTrue( tool.get( "title" ) instanceof String title && !title.isBlank(), name );
+            assertTrue( tool.get( "description" ) instanceof String description && !description.isBlank(), name );
+            assertEquals( ANNOTATIONS, tool.get( "annotations" ), name );
 
-                final Map<String, Object> input = (Map<String, Object>) tool.get( "inputSchema" );
-                assertEquals( "object", input.get( "type" ), name );
-                assertEquals( false, input.get( "additionalProperties" ), name );
-                assertEquals( List.of(), ToolDescriptor.schemaErrors( input ), name );
-                if ( tool.get( "outputSchema" ) != null )
-                {
-                    assertEquals( List.of(), ToolDescriptor.schemaErrors( tool.get( "outputSchema" ) ), name );
-                }
+            final Map<String, Object> input = (Map<String, Object>) tool.get( "inputSchema" );
+            assertEquals( "object", input.get( "type" ), name );
+            assertEquals( false, input.get( "additionalProperties" ), name );
+            assertEquals( List.of(), ToolDescriptor.schemaErrors( input ), name );
+            if ( tool.get( "outputSchema" ) != null )
+            {
+                assertEquals( List.of(), ToolDescriptor.schemaErrors( tool.get( "outputSchema" ) ), name );
             }
         }
     }
@@ -104,27 +97,18 @@ public class McpDescriptorTest
     @Test
     public void testOnlyEntryToolsAreAlwaysLoaded()
     {
-        for ( final McpGroup group : describedGroups() )
+        for ( final String name : names )
         {
-            for ( final Map<String, Object> tool : ToolDescriptor.tools( group ) )
+            final Map<String, Object> tool = ToolDescriptor.descriptor( name );
+            final Object meta = tool.get( "_meta" );
+            if ( ALWAYS_LOADED.contains( name ) )
             {
-                final Object meta = tool.get( "_meta" );
-                if ( ALWAYS_LOADED.contains( tool.get( "name" ) ) )
-                {
-                    assertEquals( Map.of( "anthropic/alwaysLoad", true ), meta, (String) tool.get( "name" ) );
-                }
-                else
-                {
-                    assertNull( meta, (String) tool.get( "name" ) );
-                }
+                assertEquals( Map.of( "anthropic/alwaysLoad", true ), meta, name );
+            }
+            else
+            {
+                assertNull( meta, name );
             }
         }
-    }
-
-    private List<McpGroup> describedGroups()
-    {
-        final List<McpGroup> groups = List.copyOf( registered.keySet() );
-        assertFalse( groups.isEmpty() );
-        return groups;
     }
 }

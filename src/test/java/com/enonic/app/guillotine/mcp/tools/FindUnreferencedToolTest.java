@@ -7,7 +7,6 @@ import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
-import com.enonic.app.guillotine.mcp.McpGroup;
 import com.enonic.app.guillotine.mcp.ToolDescriptor;
 import com.enonic.app.guillotine.mcp.shape.Deadline;
 import com.enonic.xp.context.Context;
@@ -39,7 +38,7 @@ public class FindUnreferencedToolTest
             new FindUnreferencedTool( contentService, serviceFacade.getContentTypeService(), guillotineConfigService, resolver, maxBuckets,
                                       nanoTime );
         final Map<String, Object> structured = structured( as( ALICE, () -> tool.execute( args ) ) );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.REFERENCES, "find-unreferenced", structured ) );
+        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "find-unreferenced", structured ) );
         return structured;
     }
 

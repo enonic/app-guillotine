@@ -32,7 +32,7 @@ public final class McpTools
 
     private final GuillotineConfigService configService;
 
-    private final Map<McpGroup, Map<String, McpTool>> tools = new LinkedHashMap<>();
+    private final Map<String, McpTool> tools = new LinkedHashMap<>();
 
     public McpTools( final ServiceFacade serviceFacade, final SchemaProvider schemaProvider, final GuillotineConfigService configService )
     {
@@ -42,7 +42,13 @@ public final class McpTools
     McpTools( final GuillotineConfigService configService, final List<McpTool> tools )
     {
         this.configService = configService;
-        tools.forEach( tool -> this.tools.computeIfAbsent( tool.group(), group -> new LinkedHashMap<>() ).put( tool.name(), tool ) );
+        for ( final McpTool tool : tools )
+        {
+            if ( this.tools.putIfAbsent( tool.name(), tool ) != null )
+            {
+                throw new IllegalArgumentException( "Duplicate MCP tool: " + tool.name() );
+            }
+        }
     }
 
     private static List<McpTool> tools( final ServiceFacade serviceFacade, final SchemaProvider schemaProvider,
@@ -59,17 +65,12 @@ public final class McpTools
                                           resolver ) );
     }
 
-    /**
-     * Local tool names per group, in registration order.
-     */
-    Map<McpGroup, List<String>> names()
+    List<String> names()
     {
-        final Map<McpGroup, List<String>> names = new LinkedHashMap<>();
-        tools.forEach( ( group, byName ) -> names.put( group, List.copyOf( byName.keySet() ) ) );
-        return names;
+        return List.copyOf( tools.keySet() );
     }
 
-    public Map<String, Object> run( final String groupName, final String name, final String argsJson )
+    public Map<String, Object> run( final String name, final String argsJson )
     {
         if ( !configService.isMcpEnabled() )
         {
@@ -77,12 +78,10 @@ public final class McpTools
                                         "mcp.enabled=true in com.enonic.app.guillotine.cfg." );
         }
 
-        final McpGroup group = McpGroup.from( groupName );
-        final McpTool tool = group != null ? tools.getOrDefault( group, Map.of() ).get( name ) : null;
+        final McpTool tool = tools.get( name );
         if ( tool == null )
         {
-            return McpResult.error( "Unknown Guillotine MCP tool: " + McpJson.shorten( groupName + "/" + name, McpJson.PREVIEW_CHARS ) +
-                                        "." );
+            return McpResult.error( "Unknown Guillotine MCP tool: " + McpJson.shorten( name, McpJson.PREVIEW_CHARS ) + "." );
         }
 
         if ( !ContextAccessor.current().getAuthInfo().isAuthenticated() )

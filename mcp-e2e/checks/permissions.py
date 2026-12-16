@@ -37,7 +37,7 @@ def paths_by_id():
     """Ids of /team and /restricted, read as su through the query tool."""
     query = ('{ guillotine { queryDsl(query: {boolean: {should: [{like: {field: "_path", value: "/content/team*"}}, '
              '{like: {field: "_path", value: "/content/restricted*"}}]}}, first: 20) { _id _path displayName } } }')
-    hits = sc(call("graphql", "query", {"project": PROJECT, "branch": "draft", "query": query}, token=TOKENS["su"]))
+    hits = sc(call("query", {"project": PROJECT, "branch": "draft", "query": query}, token=TOKENS["su"]))
     return {h["_path"]: h for h in hits.get("data", {}).get("guillotine", {}).get("queryDsl", [])}
 
 
@@ -98,47 +98,47 @@ def run(caller, branch):
     allowed = (SECRET_IMAGE, SECRET_NOTE) if team else ()
     total, by_type = expected_counts(caller, branch)
 
-    def tool(group, name, arguments, scan=True):
-        r = call(group, name, dict(base, **arguments), token=token)
+    def tool(name, arguments, scan=True):
+        r = call(name, dict(base, **arguments), token=token)
         if scan:
             found = leaks(caller, r, allowed)
             check("%s %s: nothing unreadable in the result" % (name, json.dumps(arguments)[:60]), not found, found)
         return r
 
     if branch == "draft" and caller not in DRAFT_READERS:
-        for group, name, arguments in [("content", "describe-type", {}),
-                                       ("graphql", "query", {"query": "{ guillotine { queryDsl(first: 1) { _path } } }"})]:
-            r = tool(group, name, arguments)
+        for name, arguments in [("describe-type", {}),
+                               ("query", {"query": "{ guillotine { queryDsl(first: 1) { _path } } }"})]:
+            r = tool(name, arguments)
             words = ("master", "role in project")
             check("%s on draft -> isError naming %s" % (name, " and ".join(words)),
                   r.get("isError") is True and all(w in error_text(r) for w in words), show(r))
         for name, arguments in [("find-unreferenced", {}), ("find-broken-references", {})]:
-            r = tool("references", name, arguments)
+            r = tool(name, arguments)
             check("%s on draft -> isError naming master" % name, r.get("isError") is True and "master" in error_text(r), show(r))
         return
 
     # describe-type: counts are the readable items only
-    r = tool("content", "describe-type", {})
+    r = tool("describe-type", {})
     got = {t["name"]: t["count"] for t in sc(r).get("types", [])}
     check("describe-type total %d and counts per type %s" % (total, by_type), sc(r).get("total") == total and got == by_type,
           show(r))
-    r = tool("content", "describe-type", {"type": ARTICLE})
+    r = tool("describe-type", {"type": ARTICLE})
     check("describe-type article count %d" % by_type[ARTICLE], sc(r).get("count") == by_type[ARTICLE], show(r))
 
     # query on the index: paths, full text, buckets and inbound references count readable items only
     for folder, can in (("team", team), ("restricted", restricted)):
-        r = tool("graphql", "query", {"query": 'query($p: String) { guillotine { queryDsl(query: {term: {field: "_parentPath", '
+        r = tool("query", {"query": 'query($p: String) { guillotine { queryDsl(query: {term: {field: "_parentPath", '
                                                'value: {string: $p}}}, first: 10) { _path } } }', "variables": {"p": "/content/" + folder}})
         got = sorted(c["_path"] for c in query_data(r).get("queryDsl") or [])
         check("query _parentPath /content/%s: %s" % (folder, "its items" if can else "nothing"),
               ok(r) and got == sorted(p for p in HIDDEN if p.startswith("/%s/" % folder) and can), show(r))
-    r = tool("graphql", "query", {"query": '{ guillotine { queryDsl(query: {fulltext: {fields: ["displayName", "_allText"], '
+    r = tool("query", {"query": '{ guillotine { queryDsl(query: {fulltext: {fields: ["displayName", "_allText"], '
                                            'query: "secret"}}, first: 10) { _path } } }'})
     want = sorted(p for p in ("/restricted/secret-note", "/restricted/secret-image.png") if restricted)
     check("query fulltext secret: %s" % (want or "nothing"), sorted(c["_path"] for c in query_data(r).get("queryDsl") or []) == want,
           show(r))
 
-    r = tool("graphql", "query", {"query": '{ guillotine { persons: queryDsl(query: {term: {field: "type", value: {string: '
+    r = tool("query", {"query": '{ guillotine { persons: queryDsl(query: {term: {field: "type", value: {string: '
                                            '"com.example.mcpdataset:person"}}}, first: 50) { _id _path } '
                                            'queryDslConnection(query: {term: {field: "type", value: {string: "%s"}}}, first: 0, '
                                            'aggregations: [{name: "authors", terms: {field: "data.author", size: 20}}, '
@@ -159,13 +159,13 @@ def run(caller, branch):
     check("query _references bucket for team-image (referenced only by secret-note) iff /restricted is readable",
           (TEAM_IMAGE in refs) == restricted, sorted(refs))
 
-    r = tool("graphql", "query", {"query": 'query($id: String) { guillotine { queryDsl(query: {term: {field: "_references", '
+    r = tool("query", {"query": 'query($id: String) { guillotine { queryDsl(query: {term: {field: "_references", '
                                            'value: {string: $id}}}, first: 10) { _path } } }', "variables": {"id": SECRET_IMAGE}})
     want = sorted(p for p, can in (("/team/team-article", team), ("/restricted/secret-note", restricted)) if can)
     check("query items that reference secret-image: %s" % (want or "nothing"),
           sorted(c["_path"] for c in query_data(r).get("queryDsl") or []) == want, show(r))
     if team:
-        r = tool("graphql", "query", {"query": 'query($k: ID) { guillotine { get(key: $k) { ... on com_example_mcpdataset_Article '
+        r = tool("query", {"query": 'query($k: ID) { guillotine { get(key: $k) { ... on com_example_mcpdataset_Article '
                                                '{ data { cover { _path } } } } } }', "variables": {"k": TEAM_ARTICLE}})
         cover = ((query_data(r).get("get") or {}).get("data") or {}).get("cover")
         check("query team-article cover %s" % ("is secret-image" if restricted else "is null"),
@@ -175,7 +175,7 @@ def run(caller, branch):
     document = ('query($k: ID) { guillotine { get(key: $k) { _path } getChildren(key: "/restricted") { _path } '
                 'queryDslConnection(query: {matchAll: {}}, first: 0, aggregations: [{name: "tags", terms: {field: "data.tags", size: 20}}]) '
                 '{ totalCount aggregationsAsJson } } }')
-    r = tool("graphql", "query", {"query": document, "variables": {"k": SECRET_NOTE}})
+    r = tool("query", {"query": document, "variables": {"k": SECRET_NOTE}})
     g = sc(r).get("data", {}).get("guillotine", {})
     connection = g.get("queryDslConnection") or {}
     aggs = connection.get("aggregationsAsJson") or {}
@@ -187,14 +187,14 @@ def run(caller, branch):
     check("query getChildren(/restricted) %s" % ("lists 2" if restricted else "is empty"),
           len(g.get("getChildren") or []) == (2 if restricted else 0), g.get("getChildren"))
     if not restricted:
-        missing = sc(tool("graphql", "query", {"query": document.replace('"/restricted"', '"/nothing-here"'),
+        missing = sc(tool("query", {"query": document.replace('"/restricted"', '"/nothing-here"'),
                                                "variables": {"k": MISSING_ID}}))
         mg = missing.get("data", {}).get("guillotine", {})
         check("query get and getChildren on hidden items answer like a missing id and path",
               not missing.get("errors") and (mg.get("get"), mg.get("getChildren")) == (g.get("get"), g.get("getChildren")),
               missing)
     check("query tag buckets: secret %s" % restricted, ("secret" in tag_keys) == restricted, sorted(tag_keys))
-    r = tool("graphql", "query", {"query": '{ guillotine { queryDsl(query: {term: {field: "_path", value: {string: '
+    r = tool("query", {"query": '{ guillotine { queryDsl(query: {term: {field: "_path", value: {string: '
                                            '"/content/articles/article-01"}}}, first: 1) { _path creator { value } modifier { value } '
                                            'owner { value } } } }'})
     hit = (sc(r).get("data", {}).get("guillotine", {}).get("queryDsl") or [{}])[0]
@@ -211,37 +211,37 @@ def run(caller, branch):
     su_query = ('query($f: String!) { guillotine { queryDslConnection(query: {term: {field: $f, value: {string: "user:system:su"}}}, '
                 'first: 0) { totalCount } } }')
     principal_calls = [
-        ("query sort on owner", "graphql", "query", {"query": '{ guillotine { getChildren(key: "/articles", sort: "owner DESC") '
+        ("query sort on owner", "query", {"query": '{ guillotine { getChildren(key: "/articles", sort: "owner DESC") '
                                                               '{ _path } } }'}),
-        ("query filter on creator", "graphql", "query", {"query": '{ guillotine { queryDslConnection(query: {exists: '
+        ("query filter on creator", "query", {"query": '{ guillotine { queryDslConnection(query: {exists: '
                                                                     '{field: "creator"}}, first: 0) { totalCount } } }'}),
     ]
-    r = tool("graphql", "query", {"query": by_modifier_query})
+    r = tool("query", {"query": by_modifier_query})
     modifiers = (((sc(r).get("data", {}).get("guillotine", {}).get("queryDslConnection") or {}).get("aggregationsAsJson") or {})
                  .get("modifier") or {}).get("buckets", [])
     check("query aggregation on modifier works and counts readable items only",
           bool(modifiers) and sum(b["docCount"] for b in modifiers) == total, show(r))
     by_modifier = {b["key"]: b["docCount"] for b in modifiers}
-    r = tool("graphql", "query", {"query": su_query, "variables": {"f": "modifier"}})
+    r = tool("query", {"query": su_query, "variables": {"f": "modifier"}})
     count = (sc(r).get("data", {}).get("guillotine", {}).get("queryDslConnection") or {}).get("totalCount")
     check("query filter on modifier su counts readable items only (%s, as its bucket)" % by_modifier.get("user:system:su"),
           count is not None and count == by_modifier.get("user:system:su") and count > 0, show(r))
-    for label, group, name, arguments in principal_calls:
-        r = tool(group, name, arguments)
+    for label, name, arguments in principal_calls:
+        r = tool(name, arguments)
         check("%s works" % label, ok(r) and not r.get("isError") and not sc(r).get("errors"), show(r))
     if team and not restricted:
         # Known XP behaviour, not a Guillotine check: XP builds page and media URLs as administrator.
-        r = call("graphql", "query", dict(base, query='query($k: ID) { guillotine { get(key: $k) { ... on com_example_mcpdataset_Article '
+        r = call("query", dict(base, query='query($k: ID) { guillotine { get(key: $k) { ... on com_example_mcpdataset_Article '
                                                        '{ data { body { processedHtml links { pageUrl { path } } } } } } } }',
                                           variables={"k": TEAM_ARTICLE}), token=token)
         info("XP url generation (processedHtml, Link.pageUrl) shows unreadable %s" % (leaks(caller, r, allowed) or "nothing"))
 
-    r = tool("references", "find-unreferenced", {"count": 50})
+    r = tool("find-unreferenced", {"count": 50})
     unused = sorted(i["_path"] for i in sc(r).get("items", []))
     want = sorted(expected["unusedImages"][branch] + (["/team/team-image.png"] if team and not restricted else []))
     check("find-unreferenced: %s" % want, unused == want, show(r))
     check("find-unreferenced says it covers readable content only", "content the caller can read" in sc(r).get("note", ""), sc(r).get("note"))
-    r = tool("references", "find-broken-references", {})
+    r = tool("find-broken-references", {})
     items = {i["_path"]: i for i in sc(r).get("items", [])}
     landings = sorted(b["landing"] for b in expected["brokenLinks"])
     check("find-broken-references lists the broken landings", all(p in items for p in landings), sorted(items))
@@ -256,7 +256,7 @@ def run(caller, branch):
 
 for caller in CALLERS:
     xpmcp.CALLER = caller
-    r = call("content", "list-projects", {}, token=TOKENS[caller])
+    r = call("list-projects", {}, token=TOKENS[caller])
     s = sc(r)
     who = s.get("caller", {})
     check("list-projects names the caller", who.get("key") == "user:system:" + caller, show(r))

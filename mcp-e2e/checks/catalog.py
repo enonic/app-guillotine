@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The tool catalog: 5 Guillotine tools in 3 groups, public names, annotations, input and output schemas, alwaysLoad."""
+"""The tool catalog: 5 Guillotine tools, public names, annotations, input and output schemas, alwaysLoad."""
 import re
 import sys
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the source tree
-from xpmcp import GROUPS, PREFIX, check, finish, info, rpc, tools_list  # noqa: E402
+from xpmcp import PREFIX, TOOLS, check, finish, info, rpc, tools_list  # noqa: E402
 
 ANNOTATIONS = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 STATIC_ENUMS = [{"draft", "master"}]
@@ -18,11 +18,11 @@ check("server/discover advertises protocol 2026-07-28",
 
 tools = tools_list()
 ours = {n: t for n, t in tools.items() if n.startswith(PREFIX)}
-want = {PREFIX + g + "__" + t for g, names in GROUPS.items() for t in names}
-check("tools/list: exactly the 5 tools, named com.enonic.app.guillotine__<group>__<tool>", set(ours) == want,
+want = {PREFIX + tool for tool in TOOLS}
+check("tools/list: exactly the 5 tools, named com.enonic.app.guillotine__<tool>", set(ours) == want,
       sorted(set(ours) ^ want))
-check("tools/list: 3 groups (content 2, graphql 1, references 2)",
-      {g: sum(1 for n in ours if n.startswith(PREFIX + g + "__")) for g in GROUPS} == {"content": 2, "graphql": 1, "references": 2})
+check("tools/list: flat names with a single separator",
+      len(ours) == 5 and all(n.count("__") == 1 for n in ours))
 check("names: [A-Za-z0-9_.-]{1,128} without _u/_x escapes",
       all(re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", n) and "_u" not in n and "_x" not in n for n in ours), sorted(ours))
 check("names: Claude Code names mcp__<server>__<tool> stay within 128 characters for a server name of up to 16",
@@ -31,7 +31,7 @@ info("longest public name: %d characters" % max(len(n) for n in ours))
 
 
 def local(name):
-    return name.rsplit("__", 1)[-1]
+    return name[len(PREFIX):]
 
 
 check("annotations: read-only, non-destructive, idempotent, closed world on all 5",
@@ -47,10 +47,10 @@ check("inputSchema: project and branch (enum draft, master) on every tool that r
           t["inputSchema"]["properties"]["branch"].get("enum") == ["draft", "master"]
           for n, t in ours.items() if local(n) in SCOPED))
 check("inputSchema: list-projects takes no arguments",
-      ours.get(PREFIX + "content__list-projects", {}).get("inputSchema", {}).get("properties") == {})
+      ours.get(PREFIX + "list-projects", {}).get("inputSchema", {}).get("properties") == {})
 check("inputSchema: required arguments (query query; describe-type none, it lists types without one)",
-      ours[PREFIX + "content__describe-type"]["inputSchema"].get("required") is None and
-      ours[PREFIX + "graphql__query"]["inputSchema"].get("required") == ["query"])
+      ours[PREFIX + "describe-type"]["inputSchema"].get("required") is None and
+      ours[PREFIX + "query"]["inputSchema"].get("required") == ["query"])
 
 
 def walk(node, path, found):

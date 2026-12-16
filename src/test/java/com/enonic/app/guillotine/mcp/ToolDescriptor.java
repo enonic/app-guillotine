@@ -15,9 +15,6 @@ import com.networknt.schema.SchemaLocation;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
 
-/**
- * A group's descriptor {@code mcp/<group>/<group>.yaml} as XP reads it, and validation of tool results against its output schemas.
- */
 public final class ToolDescriptor
 {
     private static final SchemaRegistry SCHEMAS = SchemaRegistry.withDefaultDialect( SpecificationVersion.DRAFT_2020_12 );
@@ -28,18 +25,13 @@ public final class ToolDescriptor
     {
     }
 
-    public static boolean exists( final McpGroup group )
+    public static Map<String, Object> descriptor( final String name )
     {
-        return ToolDescriptor.class.getResource( resource( group ) ) != null;
-    }
-
-    public static Map<String, Object> descriptor( final McpGroup group )
-    {
-        try (InputStream in = ToolDescriptor.class.getResourceAsStream( resource( group ) ))
+        try (InputStream in = ToolDescriptor.class.getResourceAsStream( resource( name ) + ".yaml" ))
         {
             if ( in == null )
             {
-                throw new IllegalArgumentException( "No descriptor for group " + group.groupName() );
+                throw new IllegalArgumentException( "No descriptor for tool " + name );
             }
             return new YAMLMapper().readValue( in, new TypeReference<>()
             {
@@ -49,18 +41,6 @@ public final class ToolDescriptor
         {
             throw new UncheckedIOException( e );
         }
-    }
-
-    public static List<Map<String, Object>> tools( final McpGroup group )
-    {
-        return JSON.convertValue( descriptor( group ).get( "tools" ), new TypeReference<>()
-        {
-        } );
-    }
-
-    public static Map<String, Object> tool( final McpGroup group, final String name )
-    {
-        return tools( group ).stream().filter( tool -> name.equals( tool.get( "name" ) ) ).findFirst().orElseThrow();
     }
 
     /**
@@ -75,9 +55,9 @@ public final class ToolDescriptor
     /**
      * What is wrong with {@code value} as a structured result of {@code toolName}; empty when it matches the declared output schema.
      */
-    public static List<String> outputSchemaErrors( final McpGroup group, final String toolName, final Object value )
+    public static List<String> outputSchemaErrors( final String toolName, final Object value )
     {
-        final Object schema = tool( group, toolName ).get( "outputSchema" );
+        final Object schema = descriptor( toolName ).get( "outputSchema" );
         if ( schema == null )
         {
             throw new IllegalArgumentException( toolName + " declares no outputSchema" );
@@ -85,8 +65,13 @@ public final class ToolDescriptor
         return SCHEMAS.getSchema( JSON.valueToTree( schema ) ).validate( JSON.valueToTree( value ) ).stream().map( Error::toString ).toList();
     }
 
-    private static String resource( final McpGroup group )
+    static String controller( final String name )
     {
-        return "/mcp/" + group.groupName() + "/" + group.groupName() + ".yaml";
+        return resource( name ) + ".js";
+    }
+
+    private static String resource( final String name )
+    {
+        return "/mcp/tool/" + name + "/" + name;
     }
 }

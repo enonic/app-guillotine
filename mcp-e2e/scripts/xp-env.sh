@@ -129,6 +129,6 @@ wait_for() {
 
 projects_ok() {
     # Whether list-projects answers for the caller of MCP_TOKEN.
-    mcp_call tools/call "{\"name\":\"${GUILLOTINE_PREFIX}content__list-projects\",\"arguments\":{}}" |
+    mcp_call tools/call "{\"name\":\"${GUILLOTINE_PREFIX}list-projects\",\"arguments\":{}}" |
         grep -q '"structuredContent":{"caller":'
 }

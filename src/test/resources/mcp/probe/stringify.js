@@ -1,3 +1,3 @@
-exports.execute = function (name, args) {
+exports.execute = function (args, context) {
     return {json: JSON.stringify(args)};
 };

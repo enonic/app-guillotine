@@ -13,7 +13,6 @@ import graphql.schema.GraphQLTypeUtil;
 
 import com.enonic.app.guillotine.GuillotineConfigService;
 import com.enonic.app.guillotine.graphql.SchemaProvider;
-import com.enonic.app.guillotine.mcp.McpGroup;
 import com.enonic.app.guillotine.mcp.McpTool;
 import com.enonic.app.guillotine.mcp.shape.GraphQlErrors;
 import com.enonic.app.guillotine.mcp.shape.McpJson;
@@ -81,12 +80,6 @@ public final class DescribeTypeTool
         this.contentTypeService = contentTypeService;
         this.configService = configService;
         this.resolver = resolver;
-    }
-
-    @Override
-    public McpGroup group()
-    {
-        return McpGroup.CONTENT;
     }
 
     @Override
