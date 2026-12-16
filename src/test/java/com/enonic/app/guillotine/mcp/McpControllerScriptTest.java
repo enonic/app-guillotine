@@ -64,18 +64,12 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 /**
- * Calls the group controllers the way XP's MCP endpoint does: {@code execute(name, args, invocation)} with {@code args} a plain script
+ * Calls the tool controllers the way XP's MCP endpoint does: {@code execute(args, context)} with {@code args} a plain script
  * object, and reads the result with {@code getMap()}. Runs on the default engine (Nashorn); a subclass repeats it on GraalJS.
  */
 public class McpControllerScriptTest
     extends ScriptTestSupport
 {
-    private static final String CONTENT_CONTROLLER = "/mcp/content/content.js";
-
-    private static final String GRAPHQL_CONTROLLER = "/mcp/graphql/graphql.js";
-
-    private static final String REFERENCES_CONTROLLER = "/mcp/references/references.js";
-
     private static final AuthenticationInfo ALICE = AuthenticationInfo.create()
         .user( User.create().key( PrincipalKey.ofUser( IdProviderKey.system(), "alice" ) ).login( "alice" ).displayName( "Alice" ).build() )
         .principals( RoleKeys.AUTHENTICATED )
@@ -144,7 +138,7 @@ public class McpControllerScriptTest
     @Test
     public void testListProjectsThroughTheControllerIsTheToolResult()
     {
-        final Map<String, Object> result = asAlice( () -> execute( CONTENT_CONTROLLER, "list-projects", Map.of() ) );
+        final Map<String, Object> result = asAlice( () -> execute( "list-projects", Map.of() ) );
 
         final Map<String, Object> structured = structured( result );
         final Map<String, Object> withoutNote = new HashMap<>( structured );
@@ -153,9 +147,9 @@ public class McpControllerScriptTest
                               "defaultProject", "blog", "defaultBranch", "draft", "projects",
                               List.of( Map.of( "name", "blog", "displayName", "Blog", "parent", "base", "itemCount", 12 ) ) ),
                       withoutNote );
-        assertEquals( normalized( asAlice( () -> new McpTools( serviceFacade, schemaProvider, configService ).run( "content", "list-projects", "{}" ) ) ),
+        assertEquals( normalized( asAlice( () -> new McpTools( serviceFacade, schemaProvider, configService ).run( "list-projects", "{}" ) ) ),
                       normalized( result ) );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "list-projects", structured ) );
+        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "list-projects", structured ) );
     }
 
     @Test
@@ -163,37 +157,33 @@ public class McpControllerScriptTest
     {
         for ( final Map<String, Object> args : List.of( Map.<String, Object>of(), Map.<String, Object>of( "type", "app:article" ) ) )
         {
-            final Map<String, Object> result = asAlice( () -> execute( CONTENT_CONTROLLER, "describe-type", args ) );
+            final Map<String, Object> result = asAlice( () -> execute( "describe-type", args ) );
 
             final Map<String, Object> structured = structured( result );
             assertEquals( "blog", structured.get( "project" ), args.toString() );
-            assertEquals( normalized( asAlice( () -> new McpTools( serviceFacade, schemaProvider, configService ).run( "content",
-                                                                                                                    "describe-type",
-                                                                                                                    write( args ) ) ) ),
+            assertEquals( normalized( asAlice( () -> new McpTools( serviceFacade, schemaProvider, configService ).run( "describe-type", write( args ) ) ) ),
                           normalized( result ) );
-            assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "describe-type", structured ) );
+            assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "describe-type", structured ) );
         }
         final Map<String, Object> described =
-            structured( asAlice( () -> execute( CONTENT_CONTROLLER, "describe-type", Map.of( "type", "Article" ) ) ) );
+            structured( asAlice( () -> execute( "describe-type", Map.of( "type", "Article" ) ) ) );
         assertEquals( "app_Article", described.get( "graphqlType" ) );
         assertEquals( List.of( Map.of( "name", "title", "path", "data.title", "input", "TextLine" ) ), described.get( "fields" ) );
     }
 
     @Test
-    public void testAnonymousCallerGetsTheRefusalAsAnErrorResultInEveryGroup()
+    public void testAnonymousCallerGetsTheRefusalAsAnErrorResultForEveryTool()
     {
-        for ( final Map.Entry<String, String> call : Map.of( CONTENT_CONTROLLER, "list-projects", GRAPHQL_CONTROLLER, "query",
-                                                             REFERENCES_CONTROLLER, "find-broken-references" ).entrySet() )
+        for ( final String name : List.of( "list-projects", "describe-type", "query", "find-unreferenced", "find-broken-references" ) )
         {
-            final Map<String, Object> refused = execute( call.getKey(), call.getValue(),
-                                                         Map.of( "query", "{ guillotine { getSite { _id } } }" ) );
-            assertEquals( true, refused.get( "isError" ), call.getValue() );
+            final Map<String, Object> refused = execute( name, Map.of( "query", "{ guillotine { getSite { _id } } }" ) );
+            assertEquals( true, refused.get( "isError" ), name );
             assertTrue( text( refused ).contains( "this call is anonymous" ), () -> text( refused ) );
         }
     }
 
     @Test
-    public void testQueryThroughTheGraphqlControllerIsTheToolResult()
+    public void testQueryThroughTheControllerIsTheToolResult()
     {
         final Map<String, Object> nested = new LinkedHashMap<>();
         nested.put( "key", "a1" );
@@ -201,7 +191,7 @@ public class McpControllerScriptTest
         final Map<String, Object> args = Map.of( "query", "query ($key: ID) { guillotine { get(key: $key) { _id } } }", "variables",
                                                  nested, "branch", "master" );
 
-        final Map<String, Object> result = asAlice( () -> execute( GRAPHQL_CONTROLLER, "query", args ) );
+        final Map<String, Object> result = asAlice( () -> execute( "query", args ) );
 
         final Map<String, Object> data = new LinkedHashMap<>();
         data.put( "variables", nested );
@@ -209,28 +199,25 @@ public class McpControllerScriptTest
         data.put( "missing", null );
         assertEquals( Map.of( "project", "blog", "branch", "master", "data", data ), structured( result ) );
         assertEquals(
-            normalized( asAlice( () -> new McpTools( serviceFacade, schemaProvider, configService ).run( "graphql", "query", write( args ) ) ) ),
+            normalized( asAlice( () -> new McpTools( serviceFacade, schemaProvider, configService ).run( "query", write( args ) ) ) ),
             normalized( result ) );
     }
 
     @Test
-    public void testReferenceScansThroughTheReferencesControllerAreTheToolResults()
+    public void testReferenceScansThroughTheirControllersAreTheToolResults()
     {
         for ( final Map.Entry<String, Map<String, Object>> call : Map.of( "find-unreferenced",
                                                                           Map.<String, Object>of( "types", List.of( "media:image" ) ),
                                                                           "find-broken-references",
                                                                           Map.<String, Object>of( "path", "/landings" ) ).entrySet() )
         {
-            final Map<String, Object> result = asAlice( () -> execute( REFERENCES_CONTROLLER, call.getKey(), call.getValue() ) );
+            final Map<String, Object> result = asAlice( () -> execute( call.getKey(), call.getValue() ) );
 
             final Map<String, Object> structured = structured( result );
             assertEquals( "blog", structured.get( "project" ), call.getKey() );
             assertEquals( 12, ( (Number) structured.getOrDefault( "candidates", structured.get( "total" ) ) ).intValue(), call.getKey() );
-            assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.REFERENCES, call.getKey(), structured ), call.getKey() );
-            assertEquals( normalized( asAlice( () -> new McpTools( serviceFacade, schemaProvider, configService ).run( "references",
-                                                                                                                    call.getKey(),
-                                                                                                                    write(
-                                                                                                                        call.getValue() ) ) ) ),
+            assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( call.getKey(), structured ), call.getKey() );
+            assertEquals( normalized( asAlice( () -> new McpTools( serviceFacade, schemaProvider, configService ).run( call.getKey(), write( call.getValue() ) ) ) ),
                           normalized( result ) );
         }
     }
@@ -239,7 +226,7 @@ public class McpControllerScriptTest
     public void testQueryErrorThroughTheControllerIsAnErrorResult()
     {
         final Map<String, Object> result =
-            asAlice( () -> execute( GRAPHQL_CONTROLLER, "query", Map.of( "query", "mutation { delete(key: \"a\") }" ) ) );
+            asAlice( () -> execute( "query", Map.of( "query", "mutation { delete(key: \"a\") }" ) ) );
 
         assertEquals( true, result.get( "isError" ) );
         assertTrue( text( result ).startsWith( "Only query operations are allowed" ), () -> text( result ) );
@@ -250,7 +237,7 @@ public class McpControllerScriptTest
     {
         doReturn( false ).when( configService ).isMcpEnabled();
 
-        final Map<String, Object> result = asAlice( () -> execute( CONTENT_CONTROLLER, "list-projects", Map.of() ) );
+        final Map<String, Object> result = asAlice( () -> execute( "list-projects", Map.of() ) );
 
         assertEquals( true, result.get( "isError" ) );
         assertTrue( text( result ).startsWith( "Guillotine MCP tools are disabled by configuration." ), () -> text( result ) );
@@ -268,14 +255,19 @@ public class McpControllerScriptTest
         args.put( "types", Arrays.asList( "article", null ) );
         args.put( "variables", nested );
 
-        final Map<String, Object> result = execute( "/mcp/probe/stringify.js", "query", args );
+        final Map<String, Object> result = executeScript( "/mcp/probe/stringify.js", args );
 
         assertEquals( read( write( args ) ), read( (String) result.get( "json" ) ) );
     }
 
-    private Map<String, Object> execute( final String controller, final String name, final Map<String, ?> args )
+    private Map<String, Object> execute( final String name, final Map<String, ?> args )
     {
-        final ScriptValue result = runScript( controller ).executeMethod( "execute", name, new McpArguments( args ), new Object() );
+        return executeScript( ToolDescriptor.controller( name ), args );
+    }
+
+    private Map<String, Object> executeScript( final String controller, final Map<String, ?> args )
+    {
+        final ScriptValue result = runScript( controller ).executeMethod( "execute", new McpArguments( args ), new Object() );
         assertTrue( result != null && result.isObject() && !result.isArray() );
         return result.getMap();
     }

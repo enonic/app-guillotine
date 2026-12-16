@@ -45,7 +45,7 @@ for name in CALLERS:
 
 def both(caller, project, branch, document, guillotine_args="", variables=None):
     """One document over the query tool and over HTTP; {G} in it stands for the guillotine field with its arguments."""
-    mcp = call("graphql", "query", {"project": project, "branch": branch, "variables": variables or {},
+    mcp = call("query", {"project": project, "branch": branch, "variables": variables or {},
                                     "query": document.replace("{G}", "guillotine" + ("(%s)" % guillotine_args if guillotine_args else ""))},
                token=TOKENS[caller])
     args = 'project: "%s", branch: "%s"' % (project, branch) + (", " + guillotine_args if guillotine_args else "")
@@ -69,10 +69,10 @@ def beyond_http(mcp, http):
 
 def hidden_needles():
     """Ids, paths, names and texts of what mcp-frank cannot read: mcp-sec's templates and mcp-test's /restricted, read as su."""
-    template = sc(call("graphql", "query", {"project": SEC_PROJECT, "branch": "draft", "query":
+    template = sc(call("query", {"project": SEC_PROJECT, "branch": "draft", "query":
                        '{ guillotine { get(key: "%s") { _id parent { _id } } } }' % TEMPLATE}, token=TOKENS["su"]))
     item = template.get("data", {}).get("guillotine", {}).get("get") or {}
-    restricted = sc(call("graphql", "query", {"project": PROJECT, "branch": "draft", "query":
+    restricted = sc(call("query", {"project": PROJECT, "branch": "draft", "query":
                          '{ guillotine { getChildren(key: "/restricted") { _id _path displayName } get(key: "/restricted") { _id } } }'},
                          token=TOKENS["su"])).get("data", {}).get("guillotine", {})
     if not item or len(restricted.get("getChildren") or []) != 2:
@@ -167,7 +167,7 @@ for caller, branch in [("mcp-frank", "draft"), ("mcp-frank", "master"), ("mcp-ca
         frank_results.append(mcp)
 
 xpmcp.CALLER = "mcp-frank"
-r = call("content", "describe-type", {"project": PROJECT, "type": ARTICLE}, token=TOKENS["mcp-frank"])
+r = call("describe-type", {"project": PROJECT, "type": ARTICLE}, token=TOKENS["mcp-frank"])
 check("describe-type lists the extension field viewer under appFields, with appFieldsNote",
       "viewer" in sc(r).get("appFields", []) and "another application" in sc(r).get("appFieldsNote", ""), show(r))
 frank_results.append(r)

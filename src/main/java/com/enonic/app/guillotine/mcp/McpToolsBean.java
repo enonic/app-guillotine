@@ -27,10 +27,11 @@ public class McpToolsBean
     }
 
     /**
-     * Runs the tool {@code name} of {@code group} with the JSON object {@code argsJson} and returns the MCP result as JSON.
+     * Runs the tool {@code name} with the JSON object {@code argsJson} and returns the MCP result as JSON.
      */
-    public String run( final String group, final String name, final String argsJson )
+    public String run( final String name, final String argsJson )
     {
-        return McpJson.write( new McpTools( serviceFacadeSupplier.get(), schemaProviderSupplier.get(), configServiceSupplier.get() ).run( group, name, argsJson ) );
+        return McpJson.write( new McpTools( serviceFacadeSupplier.get(), schemaProviderSupplier.get(), configServiceSupplier.get() )
+            .run( name, argsJson ) );
     }
 }

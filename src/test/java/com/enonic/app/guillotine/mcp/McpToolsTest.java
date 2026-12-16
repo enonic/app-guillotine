@@ -21,6 +21,7 @@ import static com.enonic.app.guillotine.mcp.McpResults.structured;
 import static com.enonic.app.guillotine.mcp.McpResults.text;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -45,25 +46,29 @@ public class McpToolsTest
     {
         configService = mock( GuillotineConfigService.class );
         when( configService.isMcpEnabled() ).thenReturn( true );
-        tools = new McpTools( configService, List.of( new EchoTool( McpGroup.CONTENT, "echo" ), new EchoTool( McpGroup.GRAPHQL, "echo" ),
-                                                      new EchoTool( McpGroup.REFERENCES, "scan" ), new FailingTool() ) );
+        tools = new McpTools( configService, List.of( new EchoTool( "echo" ), new EchoTool( "scan" ), new FailingTool() ) );
     }
 
     @Test
-    public void testDispatchesToTheToolOfTheGroupWithParsedArgs()
+    public void testRejectsDuplicateToolNames()
     {
-        final Map<String, Object> result = asEditor( () -> tools.run( "graphql", "echo", "{\"query\":\"news\",\"limit\":2}" ) );
+        assertThrows( IllegalArgumentException.class,
+                      () -> new McpTools( configService, List.of( new EchoTool( "echo" ), new EchoTool( "echo" ) ) ) );
+    }
 
-        assertEquals( Map.of( "group", "graphql", "args", Map.of( "query", "news", "limit", 2 ) ), structured( result ) );
+    @Test
+    public void testDispatchesByNameWithParsedArgs()
+    {
+        final Map<String, Object> result = asEditor( () -> tools.run( "echo", "{\"query\":\"news\",\"limit\":2}" ) );
+
+        assertEquals( Map.of( "name", "echo", "args", Map.of( "query", "news", "limit", 2 ) ), structured( result ) );
         assertEquals( 1, calls.size() );
     }
 
     @Test
-    public void testUnknownToolOrGroupIsAnErrorWithoutCallingAnything()
+    public void testUnknownToolIsAnErrorWithoutCallingAnything()
     {
-        assertEquals( "Unknown Guillotine MCP tool: content/drop.", errorText( asEditor( () -> tools.run( "content", "drop", "{}" ) ) ) );
-        assertEquals( "Unknown Guillotine MCP tool: content/scan.", errorText( asEditor( () -> tools.run( "content", "scan", "{}" ) ) ) );
-        assertEquals( "Unknown Guillotine MCP tool: admin/echo.", errorText( asEditor( () -> tools.run( "admin", "echo", "{}" ) ) ) );
+        assertEquals( "Unknown Guillotine MCP tool: drop.", errorText( asEditor( () -> tools.run( "drop", "{}" ) ) ) );
         assertTrue( calls.isEmpty() );
     }
 
@@ -74,37 +79,38 @@ public class McpToolsTest
 
         final String expected = "Guillotine MCP tools are disabled by configuration. Do not retry; ask the administrator to set " +
             "mcp.enabled=true in com.enonic.app.guillotine.cfg.";
-        assertEquals( expected, errorText( tools.run( "content", "echo", "{}" ) ) );
-        assertEquals( expected, errorText( tools.run( "content", "drop", "{}" ) ) );
+        assertEquals( expected, errorText( tools.run( "echo", "{}" ) ) );
+        assertEquals( expected, errorText( tools.run( "drop", "{}" ) ) );
         assertTrue( calls.isEmpty() );
     }
 
     @Test
-    public void testAnonymousCallerIsRefusedInEveryGroup()
+    public void testAnonymousCallerIsRefusedForEveryTool()
     {
-        assertEquals( ANONYMOUS_REFUSAL, errorText( tools.run( "content", "echo", "{}" ) ) );
-        assertEquals( ANONYMOUS_REFUSAL, errorText( tools.run( "graphql", "echo", "{}" ) ) );
-        assertEquals( ANONYMOUS_REFUSAL, errorText( tools.run( "references", "scan", "{}" ) ) );
+        for ( final String name : tools.names() )
+        {
+            assertEquals( ANONYMOUS_REFUSAL, errorText( tools.run( name, "{}" ) ) );
+        }
         assertTrue( calls.isEmpty() );
-        assertEquals( "references", structured( asEditor( () -> tools.run( "references", "scan", "{}" ) ) ).get( "group" ) );
+        assertEquals( "scan", structured( asEditor( () -> tools.run( "scan", "{}" ) ) ).get( "name" ) );
     }
 
     @Test
     public void testArgsThatAreNotAJsonObjectAreAnError()
     {
         assertEquals( "Invalid arguments for echo: expected a JSON object.",
-                      errorText( asEditor( () -> tools.run( "content", "echo", "[1,2]" ) ) ) );
+                      errorText( asEditor( () -> tools.run( "echo", "[1,2]" ) ) ) );
         assertEquals( "Invalid arguments for echo: expected a JSON object.",
-                      errorText( asEditor( () -> tools.run( "content", "echo", "{not json" ) ) ) );
+                      errorText( asEditor( () -> tools.run( "echo", "{not json" ) ) ) );
         assertEquals( "Invalid arguments for echo: expected a JSON object.",
-                      errorText( asEditor( () -> tools.run( "content", "echo", "null" ) ) ) );
+                      errorText( asEditor( () -> tools.run( "echo", "null" ) ) ) );
         assertTrue( calls.isEmpty() );
     }
 
     @Test
     public void testToolErrorBecomesItsMessageAndHint()
     {
-        final Map<String, Object> result = asEditor( () -> tools.run( "content", "fail", "{\"kind\":\"tool\"}" ) );
+        final Map<String, Object> result = asEditor( () -> tools.run( "fail", "{\"kind\":\"tool\"}" ) );
 
         assertEquals( "Bad type. Call describe-type.", errorText( result ) );
         assertFalse( result.containsKey( "structuredContent" ) );
@@ -113,7 +119,7 @@ public class McpToolsTest
     @Test
     public void testUnexpectedExceptionHidesItsTextAndClass()
     {
-        final String error = errorText( asEditor( () -> tools.run( "content", "fail", "{\"kind\":\"bug\"}" ) ) );
+        final String error = errorText( asEditor( () -> tools.run( "fail", "{\"kind\":\"bug\"}" ) ) );
 
         assertTrue( error.matches( "Internal error in fail \\(error id [0-9a-f]{8}\\)\\. Retry with narrower arguments, or ask the " +
                                        "administrator to look up the error id in the server log\\." ), error );
@@ -121,13 +127,12 @@ public class McpToolsTest
     }
 
     @Test
-    public void testRealRegistryHasTheContentQueryAndReferenceTools()
+    public void testRealRegistryListsNamesInRegistrationOrder()
     {
         final McpTools real = new McpTools( mock( com.enonic.app.guillotine.ServiceFacade.class ),
                                             mock( com.enonic.app.guillotine.graphql.SchemaProvider.class ), configService );
 
-        assertEquals( Map.of( McpGroup.CONTENT, List.of( "list-projects", "describe-type" ), McpGroup.GRAPHQL, List.of( "query" ),
-                              McpGroup.REFERENCES, List.of( "find-unreferenced", "find-broken-references" ) ), real.names() );
+        assertEquals( List.of( "list-projects", "describe-type", "query", "find-unreferenced", "find-broken-references" ), real.names() );
     }
 
     private static String errorText( final Map<String, Object> result )
@@ -144,20 +149,11 @@ public class McpToolsTest
     private final class EchoTool
         implements McpTool
     {
-        private final McpGroup group;
-
         private final String name;
 
-        EchoTool( final McpGroup group, final String name )
+        EchoTool( final String name )
         {
-            this.group = group;
             this.name = name;
-        }
-
-        @Override
-        public McpGroup group()
-        {
-            return group;
         }
 
         @Override
@@ -170,19 +166,13 @@ public class McpToolsTest
         public Map<String, Object> execute( final Map<String, Object> args )
         {
             calls.add( args );
-            return McpResult.success( Map.of( "group", group.groupName(), "args", args ) );
+            return McpResult.success( Map.of( "name", name, "args", args ) );
         }
     }
 
     private static final class FailingTool
         implements McpTool
     {
-        @Override
-        public McpGroup group()
-        {
-            return McpGroup.CONTENT;
-        }
-
         @Override
         public String name()
         {

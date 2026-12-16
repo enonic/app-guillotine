@@ -41,72 +41,72 @@ def envelope_ok(result):
 
 # One success per tool
 SUCCESS = [
-    ("content", "list-projects", {}, lambda s: s.get("defaultProject") == "mcp-test" and s.get("defaultBranch") == BRANCH and
+    ("list-projects", {}, lambda s: s.get("defaultProject") == "mcp-test" and s.get("defaultBranch") == BRANCH and
      s.get("caller", {}).get("key") == "user:system:" + USER and
      [p.get("itemCount") for p in s.get("projects", []) if p["name"] == "mcp-test"] == [TOTAL]),
-    ("content", "describe-type", {}, lambda s: s.get("branch") == BRANCH and s.get("total") == TOTAL and
+    ("describe-type", {}, lambda s: s.get("branch") == BRANCH and s.get("total") == TOTAL and
      any(t["name"] == "com.example.mcpdataset:article" and t.get("title") == "Article" and
          t.get("graphqlType") == "com_example_mcpdataset_Article" for t in s.get("types", [])) and
      "describe-type again" in s.get("note", "")),
-    ("content", "describe-type", {"type": "article"}, lambda s: s.get("contentType") == "com.example.mcpdataset:article" and
+    ("describe-type", {"type": "article"}, lambda s: s.get("contentType") == "com.example.mcpdataset:article" and
      any(f["name"] == "author" and f["path"] == "data.author" and f.get("targets") for f in s.get("fields", [])) and
      len(s.get("examples", [])) == 3 and "sdl" in s),
-    ("graphql", "query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 2) { _path creator { value } } } }"},
+    ("query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 2) { _path creator { value } } } }"},
      lambda s: len(s.get("errors", [])) == 2 and all("Content Studio" in e["message"] for e in s["errors"]) and
      PRINCIPAL_ADVICE in s.get("note", "")),
-    ("graphql", "query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 3) { _path displayName } } }"},
+    ("query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 3) { _path displayName } } }"},
      lambda s: s.get("branch") == BRANCH and len(s.get("data", {}).get("guillotine", {}).get("queryDsl", [])) == 3),
-    ("references", "find-unreferenced", {}, lambda s: sorted(i["_path"] for i in s.get("items", [])) ==
+    ("find-unreferenced", {}, lambda s: sorted(i["_path"] for i in s.get("items", [])) ==
      expected["unusedImages"][BRANCH] and s.get("checked") == s.get("candidates") and "incomplete" not in s),
-    ("references", "find-broken-references", {"path": "/landings"},
+    ("find-broken-references", {"path": "/landings"},
      lambda s: s.get("total") == 3 and len(s.get("items", [])) == 2 and "URL" in s.get("note", "")),
 ]
-for group, tool, arguments, verify in SUCCESS:
-    r = call(group, tool, arguments)
+for tool, arguments, verify in SUCCESS:
+    r = call(tool, arguments)
     check("success: %s %s" % (tool, json.dumps(arguments)), ok(r) and verify(r["structuredContent"]), show(r))
     check("  envelope: text equals structuredContent, no null in arrays", ok(r) and envelope_ok(r))
 
 # Failures: an isError result with a plain text that names what to change
 FAILURES = [
-    ("content", "list-projects", {"project": "mcp-test"}, ["project"]),
-    ("content", "list-projects", {"count": 5}, ["count"]),
-    ("content", "describe-type", {"type": "nope"}, ["nope", "describe-type without type"]),
-    ("content", "describe-type", {"type": 3}, ["type"]),
-    ("content", "describe-type", {"type": "article", "project": "no-such-project"}, ["no-such-project", "list-projects"]),
-    ("content", "describe-type", {"branch": "live"}, ["branch"]),
-    ("graphql", "query", {"query": "{ bogus }"}, ["bogus"]),
-    ("graphql", "query", {"query": "mutation { x }"}, ["mutation", "read-only"]),
-    ("graphql", "query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 1) { modifier } } }"},
+    ("list-projects", {"project": "mcp-test"}, ["project"]),
+    ("list-projects", {"count": 5}, ["count"]),
+    ("describe-type", {"type": "nope"}, ["nope", "describe-type without type"]),
+    ("describe-type", {"type": 3}, ["type"]),
+    ("describe-type", {"type": "article", "project": "no-such-project"}, ["no-such-project", "list-projects"]),
+    ("describe-type", {"branch": "live"}, ["branch"]),
+    ("query", {"query": "{ bogus }"}, ["bogus"]),
+    ("query", {"query": "mutation { x }"}, ["mutation", "read-only"]),
+    ("query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 1) { modifier } } }"},
      ["PrincipalKey has value, type, idProvider, principalId", PRINCIPAL_ADVICE]),
-    ("graphql", "query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 1) { data } } }"},
+    ("query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 1) { data } } }"},
      ["Content has", "... on <graphqlType from describe-type>"]),
-    ("graphql", "query", {"query": "{ guillotine { queryDsl(query: {in: {field: \"type\", values: [{string: \"x\"}]}}) { _id } } }"},
+    ("query", {"query": "{ guillotine { queryDsl(query: {in: {field: \"type\", values: [{string: \"x\"}]}}) { _id } } }"},
      ["stringValues: [\"a\", \"b\"]"]),
-    ("graphql", "query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 1) { totalCount } } }"},
+    ("query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 1) { totalCount } } }"},
      ["fields of queryDslConnection, not queryDsl"]),
-    ("graphql", "query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 1) { _references } } }"},
+    ("query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 1) { _references } } }"},
      ["_references is content", "_references { _id _path displayName }"]),
-    ("graphql", "query", {"query": "{ guillotine(project: \"other\") { get(key: \"/\") { _id } } }"},
+    ("query", {"query": "{ guillotine(project: \"other\") { get(key: \"/\") { _id } } }"},
      ["Pass project and branch as tool arguments"]),
-    ("graphql", "query", {"query": "query($n: Int) { guillotine { queryDsl(query: {matchAll: {}}, first: $n) { _id } } }",
+    ("query", {"query": "query($n: Int) { guillotine { queryDsl(query: {matchAll: {}}, first: $n) { _id } } }",
                           "variables": {"n": 1000}}, ["first must not exceed 100"]),
-    ("graphql", "query", {"query": "query($c: String) { guillotine { queryDslConnection(query: {matchAll: {}}, after: $c) "
+    ("query", {"query": "query($c: String) { guillotine { queryDslConnection(query: {matchAll: {}}, after: $c) "
                                    "{ totalCount } } }", "variables": {"c": "abc"}},
      ["after is not a cursor from a previous result", "endCursor"]),
-    ("graphql", "query", {"query": "query A { guillotine { getSite { _id } } } query B { guillotine { getSite { _id } } }"},
+    ("query", {"query": "query A { guillotine { getSite { _id } } } query B { guillotine { getSite { _id } } }"},
      ["operationName", "A", "B"]),
-    ("graphql", "query", {"query": open(os.path.join(E2E_DIR, "checks/introspection.graphql")).read()},
+    ("query", {"query": open(os.path.join(E2E_DIR, "checks/introspection.graphql")).read()},
      ["depth", "limit of 10 nested levels"]),
-    ("references", "find-unreferenced", {"path": "images"}, ["path", "starts with /"]),
-    ("references", "find-unreferenced", {"count": 99}, ["count"]),
-    ("references", "find-unreferenced", {"project": "no-such-project"}, ["no-such-project"]),
-    ("references", "find-broken-references", {"cursor": "bad"}, ["cursor"]),
-    ("references", "find-broken-references", {"path": "/landings", "cursor": cursor_at(100)}, ["past the end"]),
-    ("references", "find-broken-references", {"branch": "live"}, ["branch"]),
+    ("find-unreferenced", {"path": "images"}, ["path", "starts with /"]),
+    ("find-unreferenced", {"count": 99}, ["count"]),
+    ("find-unreferenced", {"project": "no-such-project"}, ["no-such-project"]),
+    ("find-broken-references", {"cursor": "bad"}, ["cursor"]),
+    ("find-broken-references", {"path": "/landings", "cursor": cursor_at(100)}, ["past the end"]),
+    ("find-broken-references", {"branch": "live"}, ["branch"]),
 ]
 errors = {}
-for group, tool, arguments, words in FAILURES:
-    r = call(group, tool, arguments)
+for tool, arguments, words in FAILURES:
+    r = call(tool, arguments)
     label = "%s %s" % (tool, json.dumps(arguments)[:90])
     good = readable_error(r, *words)
     check("failure: %s -> isError naming %s" % (label, ", ".join(words)), good, show(r))
@@ -116,18 +116,18 @@ for tool, count in errors.items():
 
 # valid is an index field, as find-broken-references tells the model: valid and invalid content add up to every item
 VALID = "{ guillotine { queryDslConnection(query: {term: {field: \"valid\", value: {boolean: %s}}}, first: 0) { totalCount } } }"
-counts = [(sc(call("graphql", "query", {"query": VALID % v})).get("data") or {}).get("guillotine", {}).get("queryDslConnection", {})
+counts = [(sc(call("query", {"query": VALID % v})).get("data") or {}).get("guillotine", {}).get("queryDslConnection", {})
           .get("totalCount") for v in ("true", "false")]
 check("query term valid true + valid false == total %d" % TOTAL, None not in counts and sum(counts) == TOTAL, counts)
 
 # Paging and cursors
 OFFSET = TOTAL - 12
-r = call("references", "find-broken-references", {"cursor": cursor_at(OFFSET)})
+r = call("find-broken-references", {"cursor": cursor_at(OFFSET)})
 s = sc(r)
 check("find-broken-references cursor at offset %d checks items %d-%d" % (OFFSET, OFFSET + 1, TOTAL),
       ok(r) and s.get("checked") == TOTAL - OFFSET and "Checked items %d-%d of %d" % (OFFSET + 1, TOTAL, TOTAL) in s.get("note", "") and
       "nextCursor" not in s, show(r))
-r = call("references", "find-unreferenced", {"count": 1})
+r = call("find-unreferenced", {"count": 1})
 s = sc(r)
 check("find-unreferenced count 1 lists the first by path and says how many there are",
       ok(r) and [i["_path"] for i in s.get("items", [])] == expected["unusedImages"][BRANCH][:1] and
@@ -136,14 +136,14 @@ check("find-unreferenced count 1 lists the first by path and says how many there
 # describe-type on every dataset type and branch the caller reads; each example query runs as given through the query tool
 for type_name in ("article", "person", "landing"):
     for branch in ("draft", "master"):
-        r = call("content", "describe-type", {"type": type_name, "branch": branch})
+        r = call("describe-type", {"type": type_name, "branch": branch})
         s = sc(r)
         examples = s.get("examples", [])
         check("describe-type %s on %s: 3 examples" % (type_name, branch),
               ok(r) and s.get("contentType") == "com.example.mcpdataset:" + type_name and s.get("branch") == branch and
               len(examples) == 3 and not s.get("truncated"), show(r))
         for i, example in enumerate(examples):
-            q = call("graphql", "query", {"query": example["query"], "branch": branch})
+            q = call("query", {"query": example["query"], "branch": branch})
             qs = sc(q)
             size = len(json.dumps(qs, separators=(",", ":"), ensure_ascii=False))
             check("  example %d (%s) on %s: no errors, %d <= %d chars, not truncated"

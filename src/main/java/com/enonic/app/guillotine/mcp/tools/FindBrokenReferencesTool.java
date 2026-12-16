@@ -10,7 +10,6 @@ import java.util.Set;
 import java.util.function.LongSupplier;
 
 import com.enonic.app.guillotine.GuillotineConfigService;
-import com.enonic.app.guillotine.mcp.McpGroup;
 import com.enonic.app.guillotine.mcp.McpTool;
 import com.enonic.app.guillotine.mcp.shape.Cursors;
 import com.enonic.app.guillotine.mcp.shape.Deadline;
@@ -79,12 +78,6 @@ public final class FindBrokenReferencesTool
                                      final GuillotineConfigService configService, final ProjectBranchResolver resolver )
     {
         this( contentService, contentTypeService, configService, resolver, MAX_TARGETS, System::nanoTime );
-    }
-
-    @Override
-    public McpGroup group()
-    {
-        return McpGroup.REFERENCES;
     }
 
     @Override

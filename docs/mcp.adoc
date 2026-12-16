@@ -26,26 +26,26 @@ WARNING: XP's MCP server is in development and is not part of a released XP vers
 * An MCP client that signs in with OAuth, and an ID provider on that XP that serves XP's OAuth sign-in and consent; see <<#sign-in, Signing in>>.
 
 [#tools-overview]
-== Tools and groups
+== Tools
 
-XP names each tool after the application, the tool group and the tool, separated by double underscores. Guillotine has three groups:
+Guillotine declares each `MCPTool` in `mcp/tool/<name>/<name>.yaml`. XP uses the public name `+com.enonic.app.guillotine__<tool>+` for each of these five tools:
 
 [%header,cols="1,2,3"]
 |===
-|Group |Tools |Purpose
+|Category |Tools |Purpose
 |`content` |`list-projects`, `describe-type` |Find out who you are and which projects you can read, and discover the content model.
 |`graphql` |`query` |Run one bounded, read-only GraphQL query to find, count and read content.
 |`references` |`find-unreferenced`, `find-broken-references` |Scan XP's reference index: content nothing refers to, and references to content that is missing or not readable. Each call runs many backend queries.
 |===
 
-The public name of `query` is therefore `+com.enonic.app.guillotine__graphql__query+`. Clients may rename tools further: Claude Code adds `+mcp__<server>__+` in front and replaces the dots with underscores, so on a server named `xp` it is `+mcp__xp__com_enonic_app_guillotine__graphql__query+`. This page uses the short names.
+The public name of `query` is therefore `+com.enonic.app.guillotine__query+`. Clients may rename tools further: Claude Code adds `+mcp__<server>__+` in front and replaces the dots with underscores, so on a server named `xp` it is `+mcp__xp__com_enonic_app_guillotine__query+`. This page uses the short names.
 
 All tools are annotated as read-only, non-destructive, idempotent and closed-world. `list-projects` and `query` carry `_meta` `anthropic/alwaysLoad: true`, a hint for clients that load tools on demand, such as Claude Code with tool search, to load these two up front.
 
 [#access]
 == Access
 
-Who may call:: Signed-in users only. XP's MCP endpoint takes only requests with an XP access token issued for it (see <<#sign-in, Signing in>>), each group's descriptor declares `allow: role:system.authenticated`, and Guillotine refuses an anonymous call with an error that says so.
+Who may call:: Signed-in users only. XP's MCP endpoint takes only requests with an XP access token issued for it (see <<#sign-in, Signing in>>), each tool's descriptor declares `allow: role:system.authenticated`, and Guillotine refuses an anonymous call with an error that says so.
 
 Access tokens:: Every tool also declares `scope: cms.read`: the tools only read content and projects. Calling a tool needs a token with `cms.read` or a scope that includes it, `cms`, `xp.read` or `global`; a token without it gets `403` with an `insufficient_scope` challenge naming `cms.read`. The scope only lets a token in; what the tools return still depends on the user's permissions. XP checks the scope, not Guillotine (see <<limitations>>).
 
@@ -58,7 +58,7 @@ XP's content permissions, the ACL of each item, decide what every tool returns o
 
 [cols="2,3,3,2",options="header"]
 |===
-|Caller |`draft` |`master` |`references` group
+|Caller |`draft` |`master` |Reference tools
 
 |No role in the project
 |Refused, with a hint to pass `branch: master` or ask for a role. `list-projects` lists no project, because it counts items on `draft`; pass `project` and `branch: master`.

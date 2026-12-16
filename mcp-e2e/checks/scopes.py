@@ -2,7 +2,7 @@
 """The scope every tool declares, cms.read, for callers with an XP access token. Needs an XP that reads scopes on MCP tools
 and checks them per call; the tokens come from the device flow as MCP_E2E_USER.
 - The protected resource metadata of the MCP endpoint offers cms.read.
-- A token with cms.read, or with a scope that includes it (cms, xp.read, global), uses every group as its user.
+- A token with cms.read, or with a scope that includes it (cms, xp.read, global), uses every tool as its user.
 - A call without a token is challenged with 401 pointing to that metadata.
 - A token without cms.read calls no tool: XP either issues no such token for the endpoint, or lets it list the tools and
   refuses every call with 403 insufficient_scope naming cms.read."""
@@ -10,15 +10,17 @@ import os
 import sys
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the source tree
-from xpmcp import (GROUPS, PREFIX, TokenError, access_token, call, check, finish, info, jwt_claims, ok, post_rpc,  # noqa: E402
+from xpmcp import (PREFIX, TOOLS, TokenError, access_token, call, check, finish, info, jwt_claims, ok, post_rpc,  # noqa: E402
                    protected_resource, sc, show)
 
 USER = os.environ.get("MCP_E2E_USER", "mcp-alice")
-CALLS = {
-    "content": ("list-projects", {}),
-    "graphql": ("query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 1) { _path } } }"}),
-    "references": ("find-unreferenced", {"count": 1}),
-}
+CALLS = [
+    ("list-projects", {}),
+    ("describe-type", {}),
+    ("query", {"query": "{ guillotine { queryDsl(query: {matchAll: {}}, first: 1) { _path } } }"}),
+    ("find-unreferenced", {"count": 1}),
+    ("find-broken-references", {"path": "/landings"}),
+]
 
 offered = protected_resource().get("scopes_supported", [])
 info("scopes_supported of the MCP endpoint: %s" % offered)
@@ -47,10 +49,10 @@ for scope in ("cms.read", "cms", "xp.read", "global"):
     bearer = token(scope)
     if not bearer:
         continue
-    for group, (tool, arguments) in CALLS.items():
-        r = call(group, tool, arguments, cookie="", token=bearer)
+    for tool, arguments in CALLS:
+        r = call(tool, arguments, cookie="", token=bearer)
         check("token with %s: %s works" % (scope, tool), ok(r), show(r))
-    caller = sc(call("content", "list-projects", {}, cookie="", token=bearer)).get("caller", {})
+    caller = sc(call("list-projects", {}, cookie="", token=bearer)).get("caller", {})
     check("token with %s: list-projects names %s" % (scope, USER), caller.get("key") == "user:system:" + USER, caller)
 
 try:
@@ -62,14 +64,15 @@ if refused:
     status, _, raw = post_rpc("tools/list", {}, cookie="", token=refused)
     check("token with app.read only: tools/list -> 200 with Guillotine's tools", status == 200 and PREFIX in raw,
           "HTTP %d, body: %s" % (status, raw[:200]))
-    for group, (tool, arguments) in CALLS.items():
-        name = PREFIX + group + "__" + tool
+    for tool, arguments in CALLS:
+        name = PREFIX + tool
         status, headers, raw = post_rpc("tools/call", {"name": name, "arguments": arguments}, name, cookie="", token=refused)
         challenge = headers.get("WWW-Authenticate", "") if headers else ""
         check("token with app.read only: %s -> 403 insufficient_scope naming cms.read" % tool,
               status == 403 and 'error="insufficient_scope"' in challenge and "cms.read" in challenge,
               "HTTP %d, WWW-Authenticate: %r, body: %s" % (status, challenge, raw[:200]))
 info("not covered: a token without scopes; a self-registered client must ask for one where the resource offers scopes")
-check("all groups covered", sorted(CALLS) == sorted(GROUPS), sorted(CALLS))
+covered = {tool for tool, _ in CALLS}
+check("all tools covered", covered == TOOLS, sorted(covered))
 
 finish("scopes")

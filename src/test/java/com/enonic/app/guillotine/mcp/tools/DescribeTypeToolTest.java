@@ -11,7 +11,6 @@ import graphql.language.Document;
 import graphql.language.OperationDefinition;
 import graphql.parser.Parser;
 
-import com.enonic.app.guillotine.mcp.McpGroup;
 import com.enonic.app.guillotine.mcp.ToolDescriptor;
 import com.enonic.app.guillotine.mcp.shape.McpJson;
 import com.enonic.app.guillotine.mcp.shape.ToolError;
@@ -175,7 +174,7 @@ public class DescribeTypeToolTest
             assertTrue( workflow.contains( state.name() ), state + " in " + workflow );
         }
         assertTrue( workflow.contains( "lower case in buckets" ), workflow );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "describe-type", structured ) );
+        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "describe-type", structured ) );
     }
 
     @Test
@@ -247,7 +246,7 @@ public class DescribeTypeToolTest
         assertEquals( List.of(), structured.get( "fields" ) );
         assertTrue( ( (String) structured.get( "sdl" ) ).startsWith( "type UntypedContent implements Content {" ),
                     (String) structured.get( "sdl" ) );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "describe-type", structured ) );
+        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "describe-type", structured ) );
     }
 
     @Test
@@ -348,7 +347,7 @@ public class DescribeTypeToolTest
                 "{ __type(name: \"com_example_mcpdataset_Wide_Data\") { fields { name } } }." ), (String) structured.get( "hint" ) );
         assertTrue( ( (String) structured.get( "sdl" ) ).length() <= DescribeTypeTool.MAX_SDL_CHARS );
         assertEquals( 3, ( (List<?>) structured.get( "examples" ) ).size() );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.CONTENT, "describe-type", structured ) );
+        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "describe-type", structured ) );
     }
 
     @Test

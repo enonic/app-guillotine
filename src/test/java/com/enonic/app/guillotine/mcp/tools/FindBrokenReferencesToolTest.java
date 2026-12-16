@@ -7,7 +7,6 @@ import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
-import com.enonic.app.guillotine.mcp.McpGroup;
 import com.enonic.app.guillotine.mcp.ToolDescriptor;
 import com.enonic.app.guillotine.mcp.shape.Cursors;
 import com.enonic.app.guillotine.mcp.shape.Deadline;
@@ -45,7 +44,7 @@ public class FindBrokenReferencesToolTest
     private Map<String, Object> run( final FindBrokenReferencesTool tool, final Map<String, Object> args )
     {
         final Map<String, Object> structured = structured( as( ALICE, () -> tool.execute( args ) ) );
-        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( McpGroup.REFERENCES, "find-broken-references", structured ) );
+        assertEquals( List.of(), ToolDescriptor.outputSchemaErrors( "find-broken-references", structured ) );
         return structured;
     }
 

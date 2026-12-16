@@ -42,7 +42,7 @@ import json, sys
 print(sum(1 for t in json.load(sys.stdin)["result"]["tools"] if t["name"].startswith(sys.argv[1])))' "$GUILLOTINE_PREFIX" 2>/dev/null
 }
 query_truncated() {
-    mcp_call tools/call "{\"name\":\"${GUILLOTINE_PREFIX}graphql__query\",\"arguments\":{\"query\":\"{ guillotine { queryDsl(query: {matchAll: {}}, first: 100) { _path displayName } } }\"}}" |
+    mcp_call tools/call "{\"name\":\"${GUILLOTINE_PREFIX}query\",\"arguments\":{\"query\":\"{ guillotine { queryDsl(query: {matchAll: {}}, first: 100) { _path displayName } } }\"}}" |
         grep -q '"truncated":true'
 }
 graphql_up() {
